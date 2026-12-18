@@ -83,6 +83,12 @@ hotel gets more, and `zs.limits.get()` says exactly.
 - `cells`: 20,000 cells, 60 s sliding, per property (all its keys).
 - `company`: 1,200 requests, 60 s sliding, per company key (all its hotels).
 - `global`: 3,000 requests, 60 s sliding, per everyone.
+- `hosted`: 1,200 requests, 60 s sliding, per everyone, through the hosted MCP address.
+- `hosted-partner`: 120 requests, 60 s sliding, per partner, through the hosted MCP address.
+- `hosted-partner-day`: 5,000 requests, rolling 24 hours, per partner, through the hosted MCP address.
+- `hosted-key-auth`: 5 failed authentications, 60 s sliding, per key, through the hosted MCP address.
+- `hosted-sender-auth`: 10 failed authentications, 60 s sliding, per sender, through the hosted MCP address.
+- `hosted-auth`: 300 failed authentications, 60 s sliding, per everyone, through the hosted MCP address.
 - `bookings`: 20 bookings, 60 s sliding, per key.
 - `property-bookings`: 40 bookings, 60 s sliding, per property (all its keys).
 - `property-bookings-day`: 500 bookings, rolling 24 hours, per property (all its keys).
@@ -181,7 +187,7 @@ hotel gets more, and `zs.limits.get()` says exactly.
 - Every answer of `zs.availability.set`, `zs.rates.set` and `zs.restrictions.set` may carry `notices`: what
   the write did NOT do, one sentence each with a stable `code`, a `level` (warning or info) and an
   `action`. Read them after every save with `noticesOf(accepted)` and show the warnings to the person
-  who saved (`message` and `action`). Branch on `code` (`NOTICES` lists all 19 with what each
+  who saved (`message` and `action`). Branch on `code` (`NOTICES` lists all 20 with what each
   means); a code you do not know was added later, so show it too. A notice is never an error: the write
   was accepted.
 - The two that explain most surprises: `ROOM_STILL_ON_SALE` (you stop-sold one rate plan and the room
@@ -275,7 +281,9 @@ hotel gets more, and `zs.limits.get()` says exactly.
   or through its support. Send `hotelStep` to the hotel first and the `url` once that step is done. Never
   ask a hotel for a booking site's sign-in, hotel id or token, never store one, and never build a screen
   that takes one: no call accepts it.
-  Listen for `channel.connect.completed` and `channel.connect.expired` (match on `data.connect.linkId`).
+  Listen for `channel.connect.completed`, `channel.connect.expired` and `channel.connect.stuck` (match on
+  `data.connect.linkId`). A stuck link stays open: `data.connect.stuck` says where and why, and you finish it
+  from your side (the partner portal, or `zs.connections.openConsole`).
 - `zs.hotelKeys.list`, `.create`, `.rotate` and `.revoke` (scope `keys:manage`) manage the keys you made on
   a hotel you added; never a company key, never the hotel's own. A rotation makes a new key with the same name, scopes, addresses and expiry; the old one keeps answering for 24 hours (retireAt), then stops.
 - A VALUE SHOWN ONCE is in one answer and nowhere else: the `key` of `zs.hotelKeys.create` and `.rotate`,
@@ -284,6 +292,31 @@ hotel gets more, and `zs.limits.get()` says exactly.
   on a retry of the same request: `shownOnce` then throws `ZimmerStackShownOnceError`, whose `nextStep`
   names the call that gets a new one. Never write code that stores `answer.key ?? ""`. Log
   `withoutShownOnce(answer)`, never the answer itself.
+
+## A hotel's OTA connections: re-map, disconnect, the console
+
+- `zs.connections.*` is for a software partner's company key. Once a booking site is connected, your company key manages that connection for the hotel without your partner portal: read and change which of the hotel's rate plans feeds each room and rate of the booking site (the mapping), disconnect one booking site, and open the channel console for the hotel. The hotel is propertyId in the path and the connection is channelId, as GET /channels gives it with X-ZS-Property naming the hotel. Each request does what the partner portal's own button does, and each is on the hotel's activity log, which the hotel's owner reads, with your key's name.
+- Scope channels:connect, which only a company key can hold and which is never ticked by default. A hotel's own key is 403 COMPANY_KEY_REQUIRED. No route reads X-ZS-Property. A live key only: a sandbox has no real OTA, so a test key is 409 LIVE_KEY_REQUIRED. The hotel must be one you have access to, and managing connections must be part of your access (409 CHANNEL_NOT_AVAILABLE, details.reason not_in_your_access: write to support). So every call names its hotel as the first argument and
+  `forProperty` is not read. `channelId` comes from `zs.forProperty(propertyId).channels.list()`.
+- `zs.connections.mapping(propertyId, channelId)`: GET /properties/{propertyId}/channels/{channelId}/mapping reads the booking site's rooms and rates again, live, and answers one line for each rate of each room (one per number of guests where the booking site prices so): the line's id, what is matched to it now (ratePlanId, yours from GET /catalog, or null), a suggestion for a line with no match, and blocked when the line cannot be matched (the booking site derives it from another rate, or another hotel of the same account holds it). ratePlans lists the hotel's rate plans a line can take. It takes a few seconds: the booking site is asked each time. Show a
+  `suggestedRatePlanId` to a person as a suggestion; never save one a person did not confirm.
+- `zs.connections.saveMapping(propertyId, channelId, lines)` sends `lines` as the body. PUT the WHOLE matching: every line you want matched, each with a ratePlanId. A line that can be matched and is left out, or sent with ratePlanId null, is unmatched by the save. Lines that are blocked are never changed. Where usesPrimary is true, one line of each rate carries its availability and stay rules: send primary true on that one, or leave primary out on every line of the rate to take the default (the highest guest count). Where mapEveryLine is true (Booking.com) every line that can be matched must be. One room of the booking site takes rate plans of ONE of your room types. The save is checked as the screen's is; a matching that breaks a rule is 400 VALIDATION with data.details.problems naming each line, and nothing is changed. A save that holds what the connection already has answers changed: false and sends nothing.
+- A refused save is a `ZimmerStackError` with the code `VALIDATION`: read `err.details.problems` and show each
+  one beside its line. data.details.problems of a refused save, each with the lineId it is about: NOTHING_MAPPED (no line has a rate plan) · UNKNOWN_SLOT (a lineId the booking site does not list now: read the mapping again) · BLOCKED_SLOT (the line cannot be matched) · UNMAPPED (this booking site wants the line matched) · UNKNOWN_RATE_PLAN or UNKNOWN_PLAN (not a rate plan of this hotel on the channel manager) · ROOM_SPLIT (one room of the booking site was given rate plans of two of your room types; otaRoomCode names it) · PRIMARY_MISSING or PRIMARY_MULTIPLE (a rate needs exactly one primary line; lineIds names its lines).
+- A new matching sends no price by itself. After a save that changed something, send POST /channels/{channelId}/full-sync for that connection (X-ZS-Property naming the hotel): the newly matched rates then receive their prices and room counts. With the package: `zs.forProperty(propertyId).channels.fullSync(channelId)`,
+  once, after a save that answered `changed: true` (for Airbnb, once `remaining` is 0). A connection takes
+  one full sync an hour, so save the whole matching first.
+- Airbnb matches one listing to one rate plan, one change per request, each about half a minute: the answer says remaining, so send the same body again (with a new x-idempotency-key, or none) until remaining is 0, waiting a few seconds when waiting is true. A disconnect of Airbnb unlinks its listings the same way before it removes the connection: done false, remaining, send it again. The client makes a new idempotency key for every call, so call the same method again with the same
+  arguments; never pass one `idempotencyKey` to two of these calls.
+- `zs.connections.disconnect(propertyId, channelId, confirm)` removes ONE booking site's connection. POST /properties/{propertyId}/channels/{channelId}/disconnect with confirm set to the booking site's brand word (confirmWord of the mapping read; MakeMyTrip or Goibibo for that connection). The connection is paused, then removed from the channel manager: the booking site stops receiving prices, availability and bookings stop reaching you from it. It does not close the hotel's listing: what the booking site shows from then on is managed in its extranet, so close or update it there. A wrong word is 422 CONFIRMATION_MISMATCH with the right one in data.details.expected, and nothing is changed. To connect it again, make a new connect link. With the package a wrong word throws a
+  `ZimmerStackError` with the code `CONFIRMATION_MISMATCH` and the right word in `err.details.expected`. Make
+  it a deliberate button a person presses, with the booking site's name on it: never automatic, never in
+  a loop, a timer or a clean-up script.
+- `zs.connections.openConsole(propertyId)`: POST /properties/{propertyId}/channel-console answers the address of the channel console for that one hotel: every connection, its settings, its mapping and its messages, as the partner portal's Channel console shows it. Open it in a browser or an iframe. The address works once, for the time expiresInSeconds says (15 minutes), and is in this answer only: a replay of the request (the same x-idempotency-key) answers url: null, so ask again for each session. Never store it or send it to anyone outside your team: whoever opens it acts on the hotel's connections. No body. The `url` is also null when the client itself sent the request again after a
+  lost answer. Hand it straight to the browser of the person who asked: never put it in a database, a
+  log, an email or a chat. `shownOnce` is for a value you keep, and does not take this answer.
+- A saved matching, a disconnect and each console session are on the hotel's activity log and in our audit, naming your company and the key that asked.
+- What the API refuses, as `err.code`: 404 PROPERTY_NOT_FOUND (not a hotel this key may act on) · 404 CHANNEL_NOT_FOUND (no such connection on this hotel) · 409 LIVE_KEY_REQUIRED · 409 CHANNEL_NOT_AVAILABLE (details.reason not_in_your_access, not_matched_here: a booking site our matching does not cover, use the console; switched_off; test_account) · 409 CHANNEL_MANAGER_DISABLED (the hotel is not on the channel manager) · 409 PROPERTY_UNAVAILABLE (the hotel's service is paused or has ended) · 400 VALIDATION (data.details.problems) · 422 CONFIRMATION_MISMATCH · 502 CHANNEL_MANAGER_ERROR (the channel manager or the booking site refused or did not answer; nothing was changed; never kept under an idempotency key, so the retry runs).
 
 ## Billing, support and status (a software partner's company key)
 
@@ -459,6 +492,10 @@ or go down, so the code that handles a refused value or an outage can be tried b
 one (in your own tests: `zs.sandbox.faults.set` and `.clear`). It works with a `zsk_test_` key only and refuses a live one. It is for building; the application
 you write calls the API through the client, never through these tools.
 
+The same server also answers at `https://mcp.zimmerstack.com/mcp`, with nothing to install: an AI tool adds
+that address as an MCP server and sends a `zsk_test_` key in the `Authorization` header. The steps for each
+AI tool are at <https://mcp.zimmerstack.com>.
+
 ## Before you call the work done
 
 - [ ] The key is read from the environment, on a server, and appears in no committed file or log.
@@ -479,4 +516,5 @@ you write calls the API through the client, never through these tools.
 - [ ] A value shown once (a key, a connect link, a webhook secret) is taken with `shownOnce`, stored at once, and never logged.
 - [ ] Code that reads `event.property` runs only after the event is known not to be an incident or a support-ticket event.
 - [ ] No screen asks for, and no code stores, a booking site's password.
+- [ ] A booking site is disconnected only from a button a person pressed, and the channel console's address is stored and logged nowhere.
 - [ ] `npx @zimmerstack/connect doctor` reports nothing that needs attention.

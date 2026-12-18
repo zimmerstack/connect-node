@@ -39,8 +39,9 @@ export async function POST(request: Request): Promise<Response> {
     // support.ticket.replied · .closed: ZimmerStack answered your ticket.
     await showTicketReply(event);
   } else if (isConnectEvent(event)) {
-    // channel.connect.completed · .expired: how a one-time connect link ended. This one names its hotel.
-    await connectLinkEnded(event);
+    // channel.connect.completed · .expired · .stuck: how a one-time connect link ended, or that its page
+    // stopped. This one names its hotel.
+    await followConnectLink(event);
   } else if (isOtaBookingEvent(event)) {
     // channel.booking.created · .modified · .cancelled: a booking an OTA sent.
     await saveBooking(event);
@@ -88,8 +89,9 @@ async function showTicketReply(event: SupportTicketEvent): Promise<void> {
 /**
  * Yours to write: find your link by event.data.connect.linkId. `completed`: the booking site is selling,
  * and its upcoming bookings follow as channel.booking.created when futureBookings is "pulled".
- * `expired`: nobody finished; make a new link.
+ * `expired`: nobody finished; make a new link. `stuck`: the page stopped at event.data.connect.stuck.step,
+ * for the reason its `code` names; the link stays open, so finish from your side.
  */
-async function connectLinkEnded(event: ConnectEvent): Promise<void> {
+async function followConnectLink(event: ConnectEvent): Promise<void> {
   void event;
 }

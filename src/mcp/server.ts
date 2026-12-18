@@ -1,15 +1,20 @@
-import { ZimmerStack, aboutHowLong } from "../client.ts";
-import { diagnose, formatDoctorReport } from "../doctor.ts";
+import { ZimmerStack, aboutHowLong, sayingNewerItself } from "../client.ts";
+import { diagnoseForMcp, formatDoctorReport } from "../doctor.ts";
 import { ZimmerStackError, ZimmerStackUsageError } from "../errors.ts";
 import { addDays } from "../grid.ts";
 import { OPERATIONS, SDK_VERSION, type CloseResult, type OperationKey, type WritePreview } from "../generated.ts";
+import { checkKey } from "../key.ts";
+import { newerThan, newerVersionLine } from "../newer.ts";
 import { noticesOf, noticesOmittedFrom } from "../notices.ts";
 import { RULES } from "./reference.generated.ts";
 import { TOPICS, describeOperation, describeTopic, describeType, findOperation, referenceIndex, searchReference } from "./reference.ts";
 
 /**
  * The package's MCP server: the tools a developer's coding agent can call while it builds on the
- * Connect API. It runs on the developer's own machine, over stdin and stdout (src/mcp/cli.ts).
+ * Connect API. It stands behind two doors. The local one is the developer's own machine, over stdin and
+ * stdout (src/mcp/cli.ts), with the key from the project's environment. The hosted one is ZimmerStack's
+ * own address (apps/mcp), where the key rides on each request and nothing is kept. Both run this file:
+ * the tools and what a key may do are the same, and only the words about where the key lives differ.
  *
  *   zimmerstack_rules             the rules for building on the API (this package's AGENTS.md)
  *   zimmerstack_reference         look up an operation, a type, a topic, or search, from the contract
@@ -31,20 +36,49 @@ import { TOPICS, describeOperation, describeTopic, describeType, findOperation, 
  *
  * Transport-free on purpose: `handle` takes one decoded JSON-RPC message and returns the answer, if the
  * message expects one. The tests call it directly.
+ *
+ * It speaks two families of protocol revisions, and each message says which it belongs to (`eraOf`):
+ * 2026-07-28, where every request carries its own revision and nothing is remembered between requests,
+ * and the revisions before it, which open with an `initialize` handshake. A handshake-era client gets
+ * the answers it always got.
  */
 
 export interface McpServerOptions {
   /** The key the project holds, if any. Only a zsk_test_ key is ever used; a live one is never sent. */
   apiKey?: string | undefined;
-  /** Where that key was found ("the environment", ".env.local"), for the messages. */
+  /** The local door: where that key was found ("the environment", ".env.local"), for the messages. */
   keySource?: string | undefined;
-  /** For tests: a stand-in for the API. */
+  /**
+   * Which door this server stands behind. "local" (the default): the developer's own machine, the key from the
+   * project's environment. "hosted": ZimmerStack's own address, where the key is the Authorization header of the
+   * server's entry in the AI tool, checked by its own checksum before it is sent anywhere, and a live key is said
+   * out loud on every answer that carries words.
+   */
+  door?: "local" | "hosted" | undefined;
+  /** The hosted door: the commit it was built from. The version this server reports becomes "<version>+<build>". */
+  build?: string | undefined;
+  /** The hosted door: one more sentence for a call that came with no key, when a key was seen under a header the door does not read. */
+  headerHint?: string | undefined;
+  /** A stand-in for `fetch`: the tests' pretend API, and the hosted door's own sender. */
   fetch?: typeof fetch | undefined;
   baseUrl?: string | undefined;
+  /**
+   * The hosted door: fires when this call has had all the time the address gives one call. A sandbox tool still
+   * waiting then answers at once, in words; the call it had in flight is let go and no new one starts. The local
+   * door has no such limit and does not read this.
+   */
+  deadline?: AbortSignal | undefined;
 }
 
-/** The protocol revisions this server speaks, newest first. A client asking for another gets the newest. */
-const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
+/** The revisions served request by request, with no handshake, newest first. A request naming another is told these and the handshake ones. */
+export const MODERN_VERSIONS = ["2026-07-28"];
+/** The revisions served after an `initialize` handshake, newest first. A client asking for another gets the newest. */
+export const HANDSHAKE_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+const META_VERSION = "io.modelcontextprotocol/protocolVersion";
+const META_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities";
+const META_SERVER = "io.modelcontextprotocol/serverInfo";
+/** How long a client may keep what `server/discover` and `tools/list` answer: both change only with a release. */
+const CACHE_TTL_MS = 3_600_000;
 const MAX_TEXT = 24_000;
 
 const READS = (Object.keys(OPERATIONS) as OperationKey[]).filter((key) => key.startsWith("GET "));
@@ -57,6 +91,43 @@ const INSTRUCTIONS =
   "zimmerstack_sandbox_read and zimmerstack_sandbox_write call the API with the project's sandbox key (zsk_test_…) only. Nothing they send reaches a booking site, and they refuse a live key. " +
   "When a call is refused or a webhook does not arrive, call zimmerstack_doctor before guessing. zimmerstack_sandbox_simulate makes a real booking or channel event on the sandbox, and zimmerstack_sandbox_events reads the ordered log your code should keep its place in. " +
   "Before writing code that sends prices, room counts or stay rules, try the body with zimmerstack_sandbox_dry_run and read its notices: they say what the write would NOT do. zimmerstack_sandbox_explain tells one night's whole story, zimmerstack_sandbox_close closes or reopens a room type everywhere, and zimmerstack_sandbox_fault makes the sandbox's pretend channel fail so the code that handles a refused value or an outage can be tried.";
+
+/** How a person gives the hosted door its key. There is no file there and nothing to restart: only the server's entry in the AI tool. */
+const HOSTED_KEY_HOW =
+  "Add a sandbox key to this server's entry in your AI tool, as the header Authorization: Bearer zsk_test_… (a software company makes its test key in the partner portal, under Developers; a hotel's owner makes one under Admin → Developers → API keys).";
+
+/**
+ * What the hosted door says when a live key came with a request. Nothing is ever sent with one. It is said on
+ * every answer that carries words, the public text included: a live key sitting in an AI tool's settings is a
+ * standing risk to a real hotel, and the person may only ever read one answer.
+ */
+const HOSTED_LIVE_KEY =
+  "Tell the person first: the key set for this server in their AI tool is a live key (zsk_live_…). It acts on a real hotel. " +
+  "This server calls a sandbox only, so nothing was sent with it, and it was not kept or logged here. " +
+  "They should take it out of the AI tool's settings now and put a sandbox key (zsk_test_…) there instead. " +
+  "A live key belongs only on the server that runs the hotel. Because this one has been outside it, rotating it is the careful thing to do: the old key keeps answering for 24 hours, so nothing stops.";
+
+/**
+ * What the hosted door says for a sandbox tool that was still waiting when the time for one call ran out. A
+ * dropped connection would tell the AI tool nothing, and it would send a write again without looking.
+ */
+const HOSTED_OUT_OF_TIME =
+  "This call was stopped: it did not finish inside the time this address gives one call, and nothing more is sent for it. " +
+  "If it was a write, it may already have been applied, so read the current state before sending it again. " +
+  "Either the sandbox was slow to answer, or the call was waiting for one of the key's budgets to free: zimmerstack_sandbox_limits shows each budget and when it frees.";
+/** The same limit, already run out before the tool began. */
+const HOSTED_NO_TIME_LEFT = "This call was not started: the time this address gives one call had already run out, so nothing was sent. Send it again.";
+
+/** `send`, bound to the hosted door's time limit: a call in flight when it runs out is let go, and none starts after. */
+function boundTo(deadline: AbortSignal, send: typeof fetch): typeof fetch {
+  return ((input: Parameters<typeof fetch>[0], init: RequestInit = {}) => {
+    if (deadline.aborted) return Promise.reject(deadline.reason);
+    return send(input, { ...init, signal: init.signal ? AbortSignal.any([init.signal, deadline]) : deadline });
+  }) as typeof fetch;
+}
+
+/** What a commit may look like in the version the hosted door reports. Anything else is left out. */
+const BUILD = /^[0-9A-Za-z.-]{1,40}$/;
 
 const objectOf = (description: string) => ({ type: "object", description, additionalProperties: true });
 
@@ -286,6 +357,22 @@ const TOOLS = [
   },
 ];
 
+/** The same twelve tools behind the hosted door. One description differs: the one that says where the key is read from. */
+const HOSTED_TOOLS = TOOLS.map((tool) =>
+  tool.name === "zimmerstack_sandbox_read"
+    ? { ...tool, description: tool.description.replace("from the project's environment;", "this server was given, in the Authorization header of its entry in the AI tool;") }
+    : tool
+);
+
+/** Every tool's name, in the order tools/list gives them. */
+export const TOOL_NAMES: readonly string[] = TOOLS.map((tool) => tool.name);
+/**
+ * The two lookups. They answer from text packed with the package and never call the API, whatever key came;
+ * every other tool calls the sandbox. The hosted door reads this to tell, before a call runs, whether the API
+ * will have that call on its own record.
+ */
+export const LOOKUP_TOOLS: readonly string[] = ["zimmerstack_rules", "zimmerstack_reference"];
+
 interface ToolResult {
   content: Array<{ type: "text"; text: string }>;
   isError?: boolean;
@@ -294,18 +381,61 @@ interface ToolResult {
 const say = (text: string): ToolResult => ({ content: [{ type: "text", text: text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n\n(cut at ${MAX_TEXT.toLocaleString("en-US")} characters: ask for a shorter window, a single id or a narrower lookup)` : text }] });
 const refuse = (text: string): ToolResult => ({ ...say(text), isError: true });
 
+/**
+ * The local door's one line when the API has named a version of the package above this one. An AI tool
+ * starts this server through npx, which may go on running a version it has kept or one the project has
+ * installed, so the line gives the command that fetches the newest whatever is there. It closes an answer
+ * and says it is not about the call, so that an agent does not read it as the reason for anything.
+ */
+const newerLine = (newer: string) =>
+  `One more thing, not about this call: ${newerVersionLine(SDK_VERSION, newer)} To move to it, set this server's command in your AI tool to "npx -y @zimmerstack/connect@latest mcp" and restart the server: with @latest, npx fetches the newest whatever it has kept.`;
+
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * Which family of revisions one message belongs to. "modern": it carries its own revision or the client's
+ * capabilities in `params._meta` (either one is enough to be held to both), or it is `server/discover`, which only
+ * that family has. "handshake": everything else, and `initialize` always, whatever it carries.
+ */
+export function eraOf(message: unknown): "modern" | "handshake" {
+  if (!isRecord(message) || message.method === "initialize") return "handshake";
+  if (message.method === "server/discover") return "modern";
+  const meta = isRecord(message.params) ? message.params._meta : undefined;
+  return isRecord(meta) && (META_VERSION in meta || META_CAPABILITIES in meta) ? "modern" : "handshake";
+}
 
 class BadArguments extends Error {}
 
 export function createMcpServer(options: McpServerOptions = {}): { handle(message: unknown): Promise<unknown> } {
   const key = options.apiKey?.trim();
   const where = options.keySource ?? "the environment";
+  const hosted = options.door === "hosted";
+  /** A live key came to the hosted door: it is said on every answer that carries words, and nothing else is looked at first. */
+  const liveKeySaid = hosted && key !== undefined && key.startsWith("zsk_live_");
+  const serverInfo = { name: "zimmerstack-connect", title: "ZimmerStack Connect", version: hosted && typeof options.build === "string" && BUILD.test(options.build) ? `${SDK_VERSION}+${options.build}` : SDK_VERSION };
+  const instructions = liveKeySaid ? `${HOSTED_LIVE_KEY}\n\n${INSTRUCTIONS}` : INSTRUCTIONS;
+  /** The hosted door's time limit for this call, when it set one. */
+  const deadline = hosted ? options.deadline : undefined;
+  /** What every call to the API goes out through: the door's own sender, bound to that limit. */
+  const send = deadline ? boundTo(deadline, options.fetch ?? ((input, init) => fetch(input, init))) : options.fetch;
   let client: ZimmerStack | undefined;
+  /** A version above this one that the doctor's checks were told of: the doctor makes a client of its own. */
+  let doctorLearned: string | null = null;
+  /** Whether this server has said its one line about a newer version. */
+  let newerSaid = false;
 
   /** The one client of this server, made on first use. Throws the sentence to show when there is no sandbox key. */
   function sandbox(): ZimmerStack {
     if (client) return client;
+    if (hosted) {
+      if (!key) throw new BadArguments(`No sandbox key came with this request, so nothing was sent. ${options.headerHint?.trim() ? `${options.headerHint.trim()} ` : ""}${HOSTED_KEY_HOW} The rules and the reference work without a key.`);
+      if (key.startsWith("zsk_live_")) throw new BadArguments(HOSTED_LIVE_KEY);
+      // A key that fails its own checksum never leaves the door: the API is not asked about a slip of the hand.
+      const check = checkKey(key);
+      if (!check.ok || check.mode !== "test") {
+        throw new BadArguments(`The key this server was given did not pass its own check, so nothing was sent. ${check.message} Put the whole sandbox key (zsk_test_…) in this server's Authorization header, in your AI tool's settings.`);
+      }
+    }
     if (!key) {
       throw new BadArguments(
         "No sandbox key was found, so nothing was sent. Put ZIMMERSTACK_CONNECT_KEY=zsk_test_… in the project's .env (the hotel's owner makes a sandbox and a key for it under Admin → Developers → API keys), then restart this server. The rules and the reference work without a key."
@@ -318,7 +448,9 @@ export function createMcpServer(options: McpServerOptions = {}): { handle(messag
     }
     if (!key.startsWith("zsk_test_")) throw new BadArguments(`The value of ZIMMERSTACK_CONNECT_KEY in ${where} is not a ZimmerStack sandbox key (zsk_test_…). Nothing was sent.`);
     // Short waits: an agent is better served by the refusal itself than by a tool call held open.
-    client = new ZimmerStack({ apiKey: key, fetch: options.fetch, baseUrl: options.baseUrl, timeoutMs: 20_000, maxRetries: 1, maxWaitSeconds: 15 });
+    // A newer version of the package is said in a tool's answer (the local door) or not at all (the hosted
+    // one), so this client does not also warn the process.
+    client = sayingNewerItself(() => new ZimmerStack({ apiKey: key, fetch: send, baseUrl: options.baseUrl, timeoutMs: 20_000, maxRetries: 1, maxWaitSeconds: 15 }));
     return client;
   }
 
@@ -356,7 +488,8 @@ export function createMcpServer(options: McpServerOptions = {}): { handle(messag
   async function doctor(args: Record<string, unknown>): Promise<ToolResult> {
     if (args.propertyId !== undefined && (!Number.isInteger(args.propertyId) || (args.propertyId as number) <= 0)) throw new BadArguments("propertyId must be a property's numeric id.");
     sandbox(); // the same refusals as every sandbox call: no key, a live key, something that is no key
-    const report = await diagnose({ apiKey: key, fetch: options.fetch, baseUrl: options.baseUrl, propertyId: args.propertyId as number | undefined });
+    const { report, newerVersion } = await diagnoseForMcp({ apiKey: key, fetch: send, baseUrl: options.baseUrl, propertyId: args.propertyId as number | undefined }, hosted ? "hosted" : "local");
+    doctorLearned = newerVersion ?? doctorLearned;
     // A finding that needs attention is the tool doing its job, not a failed tool call.
     return say(formatDoctorReport(report));
   }
@@ -614,21 +747,68 @@ export function createMcpServer(options: McpServerOptions = {}): { handle(messag
     });
   }
 
+  /** Every tool but the two lookups: each one calls the sandbox. */
+  async function sandboxTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
+    if (name === "zimmerstack_sandbox_read") return call("read", args);
+    if (name === "zimmerstack_sandbox_write") return call("write", args);
+    if (name === "zimmerstack_doctor") return doctor(args);
+    if (name === "zimmerstack_sandbox_limits") return limits(args);
+    if (name === "zimmerstack_sandbox_events") return events(args);
+    if (name === "zimmerstack_sandbox_explain") return explain(args);
+    if (name === "zimmerstack_sandbox_dry_run") return dryRun(args);
+    if (name === "zimmerstack_sandbox_fault") return fault(args);
+    if (name === "zimmerstack_sandbox_close") return closeOrReopen(args);
+    return simulate(args);
+  }
+
+  /**
+   * The local door, once per server: the first sandbox answer that is not a refusal, after the API named a
+   * version of the package above this one, closes with one line that says so. A refusal is left as it is: it
+   * is about the request, and nobody is refused for an old version. The hosted door never says it: the
+   * version behind that address is ours to move, not the developer's.
+   */
+  function withNewerLine(result: ToolResult): ToolResult {
+    if (hosted || newerSaid || result.isError) return result;
+    // The higher of what this server's client and the doctor's own were told.
+    const newer = newerThan(doctorLearned ?? SDK_VERSION, client?.newerVersion ?? null) ?? doctorLearned;
+    if (!newer) return result;
+    newerSaid = true;
+    const last = result.content.length - 1;
+    return { ...result, content: result.content.map((part, i) => (i === last ? { ...part, text: `${part.text}\n\n${newerLine(newer)}` } : part)) };
+  }
+
+  /**
+   * The hosted door gives one call a fixed time. A sandbox tool still waiting when it runs out answers in words,
+   * at once; a key the door refuses is refused in its own words first, because that answer needs no time.
+   */
+  function inTime(work: () => Promise<ToolResult>): Promise<ToolResult> {
+    if (!deadline) return work();
+    if (deadline.aborted) {
+      sandbox(); // no key, a live key, something that is no key: said before the clock is
+      return Promise.resolve(refuse(HOSTED_NO_TIME_LEFT));
+    }
+    return new Promise((resolve, reject) => {
+      const late = () => resolve(refuse(HOSTED_OUT_OF_TIME));
+      deadline.addEventListener("abort", late, { once: true });
+      work()
+        .then(resolve, reject)
+        .finally(() => deadline.removeEventListener("abort", late));
+    });
+  }
+
   async function callTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
+    if (liveKeySaid) {
+      // Before anything else is looked at. The public text still answers, opened by the same words.
+      if (name === "zimmerstack_rules") return { content: [{ type: "text", text: `${HOSTED_LIVE_KEY}\n\n${RULES}` }] };
+      if (name !== "zimmerstack_reference") return refuse(HOSTED_LIVE_KEY);
+      const found = reference(args);
+      return { ...found, content: found.content.map((part, i) => (i === 0 ? { ...part, text: `${HOSTED_LIVE_KEY}\n\n${part.text}` } : part)) };
+    }
     try {
       // The rules are never cut: half a rules file is worse than none.
       if (name === "zimmerstack_rules") return { content: [{ type: "text", text: RULES }] };
       if (name === "zimmerstack_reference") return reference(args);
-      if (name === "zimmerstack_sandbox_read") return await call("read", args);
-      if (name === "zimmerstack_sandbox_write") return await call("write", args);
-      if (name === "zimmerstack_doctor") return await doctor(args);
-      if (name === "zimmerstack_sandbox_limits") return await limits(args);
-      if (name === "zimmerstack_sandbox_events") return await events(args);
-      if (name === "zimmerstack_sandbox_explain") return await explain(args);
-      if (name === "zimmerstack_sandbox_dry_run") return await dryRun(args);
-      if (name === "zimmerstack_sandbox_fault") return await fault(args);
-      if (name === "zimmerstack_sandbox_close") return await closeOrReopen(args);
-      return await simulate(args);
+      return withNewerLine(await inTime(() => sandboxTool(name, args)));
     } catch (err) {
       if (err instanceof BadArguments) return refuse(err.message);
       // Whatever went wrong, the answer is words for the agent, and never the key.
@@ -640,32 +820,56 @@ export function createMcpServer(options: McpServerOptions = {}): { handle(messag
     if (!isRecord(message)) return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } };
     const id = message.id;
     const expectsAnswer = typeof id === "string" || typeof id === "number";
-    const fail = (code: number, text: string) => (expectsAnswer ? { jsonrpc: "2.0", id, error: { code, message: text } } : undefined);
+    const fail = (code: number, text: string, data?: unknown) => (expectsAnswer ? { jsonrpc: "2.0", id, error: { code, message: text, ...(data === undefined ? {} : { data }) } } : undefined);
     const ok = (result: unknown) => (expectsAnswer ? { jsonrpc: "2.0", id, result } : undefined);
     if (message.jsonrpc !== "2.0" || typeof message.method !== "string") {
       // A client's answer to something we never asked, or a malformed line: nothing to say unless it wants a reply.
       return "result" in message || "error" in message ? undefined : fail(-32600, "Invalid Request");
     }
     const params = isRecord(message.params) ? message.params : {};
+    const modern = eraOf(message) === "modern";
+    if (modern) {
+      // Nothing is remembered between requests in this family, so each one is held to its own revision and fields.
+      // The revision is read first: one this server does not speak may ask for other fields than these.
+      const meta = isRecord(params._meta) ? params._meta : {};
+      const revision = meta[META_VERSION];
+      if (typeof revision !== "string") return fail(-32602, `Invalid params: every request names its protocol revision in _meta["${META_VERSION}"]`);
+      if (!MODERN_VERSIONS.includes(revision)) return fail(-32022, "Unsupported protocol version", { supported: [...MODERN_VERSIONS, ...HANDSHAKE_VERSIONS], requested: revision });
+      if (!isRecord(meta[META_CAPABILITIES])) return fail(-32602, `Invalid params: every request carries the client's capabilities, an object, in _meta["${META_CAPABILITIES}"]`);
+    }
+    /** A finished answer. In the modern family every result says it is complete and who answered. */
+    const done = (result: object) => ok(modern ? { resultType: "complete", ...result, _meta: { [META_SERVER]: serverInfo } } : result);
     switch (message.method) {
       case "initialize": {
         const asked = typeof params.protocolVersion === "string" ? params.protocolVersion : "";
         return ok({
-          protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
+          protocolVersion: HANDSHAKE_VERSIONS.includes(asked) ? asked : HANDSHAKE_VERSIONS[0],
           capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: "zimmerstack-connect", title: "ZimmerStack Connect", version: SDK_VERSION },
-          instructions: INSTRUCTIONS,
+          serverInfo,
+          instructions,
         });
       }
+      case "server/discover":
+        // The answer is the same for everyone, so anyone may keep it, but for one case: the words about a live key
+        // are for the one caller who sent it, and must be gone the moment the key is.
+        return done({
+          supportedVersions: [...MODERN_VERSIONS, ...HANDSHAKE_VERSIONS],
+          capabilities: { tools: {} },
+          instructions,
+          ...(liveKeySaid ? { ttlMs: 0, cacheScope: "private" } : { ttlMs: CACHE_TTL_MS, cacheScope: "public" }),
+        });
       case "ping":
-        return ok({});
-      case "tools/list":
-        return ok({ tools: TOOLS });
+        // The modern family has no ping: a request is its own proof that the server answers.
+        return modern ? fail(-32601, "Method not found: ping") : ok({});
+      case "tools/list": {
+        const tools = hosted ? HOSTED_TOOLS : TOOLS;
+        return done(modern ? { tools, ttlMs: CACHE_TTL_MS, cacheScope: "public" } : { tools });
+      }
       case "tools/call": {
         const name = params.name;
         if (typeof name !== "string" || !TOOLS.some((tool) => tool.name === name)) return fail(-32602, `Unknown tool: ${String(name)}`);
         if (params.arguments !== undefined && !isRecord(params.arguments)) return fail(-32602, "arguments must be an object");
-        return ok(await callTool(name, isRecord(params.arguments) ? params.arguments : {}));
+        return done(await callTool(name, isRecord(params.arguments) ? params.arguments : {}));
       }
       default:
         return fail(-32601, `Method not found: ${message.method}`);

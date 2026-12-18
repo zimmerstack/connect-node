@@ -1,7 +1,8 @@
-import { ZimmerStack, aboutHowLong, type ZimmerStackOptions } from "./client.ts";
+import { ZimmerStack, aboutHowLong, sayingNewerItself, type ZimmerStackOptions } from "./client.ts";
 import { ZimmerStackError, ZimmerStackUsageError } from "./errors.ts";
-import type { Explain, Limits, Readiness, RequestLog, Status, WebhookEndpoint } from "./generated.ts";
+import { SDK_VERSION, type Explain, type Limits, type Readiness, type RequestLog, type Status, type WebhookEndpoint } from "./generated.ts";
 import { checkKey } from "./key.ts";
+import { newerVersionLine } from "./newer.ts";
 
 /**
  * The doctor: one look at an integration when something is wrong (`npx @zimmerstack/connect doctor`).
@@ -12,14 +13,15 @@ import { checkKey } from "./key.ts";
  * which readiness checks have not passed; every budget and how full it is; the last day's refused
  * requests, grouped by reason; whether the webhook endpoints are being answered, with their last
  * failures; how far what you sent has travelled, and what the last nightly read found changed on the
- * channel manager's side; and, when you name a night, that night's whole story. Each finding is one plain
+ * channel manager's side; and, when you name a night, that night's whole story. Last, a note when the API
+ * named a version of this package above the one that ran the checks. Each finding is one plain
  * sentence and, where there is something to do, what to do. The key is never printed, returned or put in
  * a message.
  *
  * `diagnose` is what the command runs; call it from your own health page or a deploy check if you like.
  */
 
-export type DoctorCheck = "key" | "reach" | "status" | "hotels" | "limits" | "requests" | "webhooks" | "sync" | "night";
+export type DoctorCheck = "key" | "reach" | "status" | "hotels" | "limits" | "requests" | "webhooks" | "sync" | "night" | "version";
 
 export interface DoctorFinding {
   /** ok: as it should be · info: worth knowing, nothing to do now · attention: something to fix (the command exits 1) */
@@ -582,11 +584,43 @@ async function hotelFindings(zs: ZimmerStack, hotel: { id: number; name: string;
  * if (!report.ok) console.error(formatDoctorReport(report));
  */
 export async function diagnose(options: DoctorOptions = {}): Promise<DoctorReport> {
+  const { report, newerVersion } = await look(options, "this-machine");
+  // Any answer, a refusal too, may have named a version of the package above the one that ran these checks.
+  // A note, never a fault: the version in use keeps working.
+  if (newerVersion) {
+    report.findings.push({
+      level: "info",
+      check: "version",
+      message: newerVersionLine(SDK_VERSION, newerVersion),
+      action: "Update when it suits you: npm install @zimmerstack/connect@latest. Where it runs through npx (this doctor, the MCP server), add @latest, which makes npx fetch the newest whatever it has kept: npx @zimmerstack/connect@latest doctor.",
+    });
+  }
+  return report;
+}
+
+/**
+ * The same checks, for the package's own MCP server. Not exported from the package: src/mcp/server.ts is its
+ * one caller. Two things differ from `diagnose`.
+ *
+ * Behind ZimmerStack's hosted address the machine is ours, not the developer's, so the two findings that
+ * speak of "this machine" have other words there: "add this address to the key" and "check your proxy"
+ * would send the person the wrong way.
+ *
+ * And a newer version of the package is not a finding here. It is handed back beside the report, because
+ * the server says it in a line of its own, with the command that restarts the server on the newest version
+ * (and behind the hosted address, where the version is ours to move, not at all).
+ */
+export async function diagnoseForMcp(options: DoctorOptions, door: "local" | "hosted"): Promise<{ report: DoctorReport; newerVersion: string | null }> {
+  return look(options, door === "hosted" ? "hosted-door" : "this-machine");
+}
+
+async function look(options: DoctorOptions, from: "this-machine" | "hosted-door"): Promise<{ report: DoctorReport; newerVersion: string | null }> {
   const now = options.now?.() ?? new Date();
   const report: DoctorReport = { ok: true, checkedAt: now.toISOString(), mode: null, keyKind: null, hotels: [], findings: [], budgets: [] };
-  const done = (): DoctorReport => {
+  let zs: ZimmerStack | undefined;
+  const done = () => {
     report.ok = !report.findings.some((f) => f.level === "attention");
-    return report;
+    return { report, newerVersion: zs?.newerVersion ?? null };
   };
   const key = options.apiKey ?? (typeof process !== "undefined" && process.env ? process.env.ZIMMERSTACK_CONNECT_KEY : undefined);
 
@@ -607,10 +641,11 @@ export async function diagnose(options: DoctorOptions = {}): Promise<DoctorRepor
   }
   report.findings.push({ level: shape.format === "legacy" ? "info" : "ok", check: "key", message: shape.message });
 
-  let zs: ZimmerStack;
   try {
     // Short waits and one retry: a doctor that hangs is no help. Reads only, so a live key is fine anywhere.
-    zs = new ZimmerStack({ apiKey: key, fetch: options.fetch, baseUrl: options.baseUrl, timeoutMs: 20_000, maxRetries: 1, maxWaitSeconds: 15 });
+    // A newer version of the package is said by whoever asked (a line of the report, a line of the MCP
+    // server), so this client does not also warn the process.
+    zs = sayingNewerItself(() => new ZimmerStack({ apiKey: key, fetch: options.fetch, baseUrl: options.baseUrl, timeoutMs: 20_000, maxRetries: 1, maxWaitSeconds: 15 }));
   } catch (err) {
     report.findings.push({ level: "attention", check: "key", message: err instanceof ZimmerStackUsageError ? err.message : "The client could not be made with this key." });
     return done();
@@ -636,8 +671,15 @@ export async function diagnose(options: DoctorOptions = {}): Promise<DoctorRepor
     if (code === "API_KEY_INVALID") say("The API does not know this key.", `It may belong to another environment, or have been deleted. Make a new one in ${PORTAL} (a hotel's owner: ${OWNER}).`);
     else if (code === "API_KEY_REVOKED") say("This key was revoked: replaced by a rotation whose 24 hours have passed, revoked by a person, or reported as found in a public place.", "Make a new key, put it in your server's settings (never in code), and check where the old one was kept.");
     else if (code === "API_KEY_EXPIRED") say("This key is past the end of life it was given.", "Make a new key, or ask whoever made it to give it a later end.");
-    else if (code === "IP_NOT_ALLOWED") say("The key is valid, but this machine's address is not on its allowlist.", "Run the doctor from your server, or add this address to the key (the allowlist is edited without rotating).");
-    else if (code === "NETWORK_ERROR" || code === "TIMEOUT") say("ZimmerStack could not be reached from this machine.", "Check that this machine may make outgoing https requests to api.zimmerstack.com (a proxy or a firewall), then run the doctor again.");
+    else if (code === "IP_NOT_ALLOWED" && from === "hosted-door") {
+      say(
+        "The key is valid, but it carries an address allowlist, and the hosted address never vouches for an address: a key with an allowlist is refused there.",
+        "Use a sandbox key with no allowlist on the hosted address, or run the MCP server on a machine whose address is on the key's list: npx -y @zimmerstack/connect mcp."
+      );
+    } else if (code === "IP_NOT_ALLOWED") say("The key is valid, but this machine's address is not on its allowlist.", "Run the doctor from your server, or add this address to the key (the allowlist is edited without rotating).");
+    else if ((code === "NETWORK_ERROR" || code === "TIMEOUT") && from === "hosted-door") {
+      say("ZimmerStack's API did not answer just now.", "This is on ZimmerStack's side, not in your key or your settings. Try again in a minute; if it goes on, write to support@zimmerstack.com.");
+    } else if (code === "NETWORK_ERROR" || code === "TIMEOUT") say("ZimmerStack could not be reached from this machine.", "Check that this machine may make outgoing https requests to api.zimmerstack.com (a proxy or a firewall), then run the doctor again.");
     else report.findings.push(refusalFinding("reach", "The key's hotels", err));
     return done();
   }
@@ -723,6 +765,7 @@ const TITLES: Record<DoctorCheck, string> = {
   webhooks: "Webhook endpoints",
   sync: "Sync and drift",
   night: "This night",
+  version: "This package",
 };
 
 /** The report as text for a terminal: one section per check, each finding with what to do. Never contains the key. */

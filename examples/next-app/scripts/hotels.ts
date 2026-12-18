@@ -10,7 +10,8 @@ import { zs } from "@/lib/zimmerstack";
 export async function addHotel(): Promise<number> {
   // #region add-a-hotel
   // The hotel's name, its owner, its address and its room types. The owner gets the sign-in details by
-  // email; they are never sent to you. defaultRate is in the hotel's own money, in major units.
+  // email (unless your portal's Settings turn that off); they are never sent to your software.
+  // defaultRate is in the hotel's own money, in major units.
   const added = await zs().properties.create({
     name: "Ganga Guest House",
     owner: { name: "Meera Joshi", email: "meera@gangaguesthouse.example", phone: "+91 98765 43210" },

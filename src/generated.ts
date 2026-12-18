@@ -2,7 +2,7 @@
 // Do not edit: change the contract, then run `pnpm --dir apps/connect-sdk run generate`.
 
 /** This package's version, sent as the user agent so ZimmerStack can tell which client a request came from. */
-export const SDK_VERSION = "1.1.0";
+export const SDK_VERSION = "1.2.0";
 /** Where the API lives. The key is sent nowhere else. */
 export const API_ORIGIN = "https://api.zimmerstack.com";
 export const API_PREFIX = "/api/v1/connect-api/v1";
@@ -71,8 +71,14 @@ export const ERROR_CODES = [
   "TAXES_INSIDE_RATES",
   "BOOKING_NOT_FOUND",
   "BOOKING_NOT_CANCELLABLE",
+  "BOOKING_NOT_PAYABLE",
+  "BOOKING_CHANGED",
+  "AMOUNT_OVER_BALANCE",
+  "PAYMENT_REFUSED",
   "MODULE_NOT_ENTITLED",
   "SANDBOX_ONLY",
+  "SANDBOX_KEY_REQUIRED",
+  "DOOR_KEY_INVALID",
   "ROOM_TYPE_NOT_FOUND",
   "RATE_PLAN_NOT_FOUND",
   "CATALOG_CONFLICT",
@@ -112,6 +118,11 @@ export const ERROR_CODES = [
   "CONFIRMATION_MISMATCH",
   "PROPERTY_NOT_REMOVABLE",
   "PROPERTY_NOT_CHANGEABLE",
+  "ORGANISATION_NOT_FOUND",
+  "ORGANISATION_HAS_HOTELS",
+  "ORGANISATION_NOT_CLOSABLE",
+  "ORGANISATION_NOT_AVAILABLE",
+  "PROPERTY_EXISTS",
   "PROPERTY_BUSY",
   "PRICE_UNAVAILABLE",
   "CONNECT_LINK_NOT_FOUND",
@@ -270,6 +281,12 @@ export const NOTICES = [
     "level": "info",
     "on": "rates, restrictions",
     "means": "The hotel switched the nightly repair off: a value changed on the channel manager's side is reported, not sent again."
+  },
+  {
+    "code": "COUNT_REOPENS_BOOKED_NIGHT",
+    "level": "warning",
+    "on": "availability",
+    "means": "On a channel-manager-only hotel: the count you sent, added to the rooms that bookings from booking sites or the hotel's website already hold, is more than the room type has. The count is accepted and sent, so a sold room is back on sale (bookingIds names the bookings)."
   }
 ] as const;
 export type NoticeCode = (typeof NOTICES)[number]["code"];
@@ -304,7 +321,7 @@ export interface Error {
   /** Human-readable, may change; branch on data.code */
   message: string;
   data: {
-    code: "API_KEY_INVALID" | "API_KEY_REVOKED" | "API_KEY_EXPIRED" | "CONNECT_API_NOT_CONFIGURED" | "IP_NOT_ALLOWED" | "SCOPE_MISSING" | "PROPERTY_UNAVAILABLE" | "CHANNEL_MANAGER_DISABLED" | "PMS_NOT_AVAILABLE" | "VALIDATION" | "RANGE_INVALID" | "HORIZON" | "TOO_MANY_UPDATES" | "TOO_MANY_CELLS" | "UNKNOWN_ROOM_TYPE" | "UNKNOWN_RATE_PLAN" | "CURRENCY_MISMATCH" | "RATE_LIMITED" | "NOTHING_ACCEPTED" | "BATCH_NOT_FOUND" | "IDEMPOTENCY_KEY_INVALID" | "IDEMPOTENCY_KEY_REUSED" | "IDEMPOTENCY_IN_FLIGHT" | "STAY_INVALID" | "UNKNOWN_ROOM_TYPE_FOR_PLAN" | "OCCUPANCY_EXCEEDED" | "NO_AVAILABILITY" | "EXTERNAL_REFERENCE_REUSED" | "PAYMENT_NOT_ALLOWED" | "PAYMENT_EXCEEDS_TOTAL" | "TAXES_NOT_CONFIGURED" | "TAXES_INSIDE_RATES" | "BOOKING_NOT_FOUND" | "BOOKING_NOT_CANCELLABLE" | "MODULE_NOT_ENTITLED" | "SANDBOX_ONLY" | "ROOM_TYPE_NOT_FOUND" | "RATE_PLAN_NOT_FOUND" | "CATALOG_CONFLICT" | "CATALOG_BUSY" | "CHANNEL_MANAGER_ERROR" | "WEBHOOK_ENDPOINT_NOT_FOUND" | "WEBHOOK_DELIVERY_NOT_FOUND" | "WEBHOOK_ENDPOINT_LIMIT" | "WEBHOOK_ENDPOINT_NOT_ACTIVE" | "WEBHOOK_ENDPOINT_SUSPENDED" | "WEBHOOK_PAYLOAD_EXPIRED" | "WEBHOOK_ACCESS_ENDED" | "WEBHOOKS_UNAVAILABLE" | "PROPERTY_REQUIRED" | "PROPERTY_NOT_FOUND" | "ARI_NOT_AUTHORITATIVE" | "ROUTE_NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "AUTH_BACKEND_UNAVAILABLE" | "BOOKING_NOT_MODIFIABLE" | "SANDBOX_NOT_FOUND" | "SANDBOX_INCOMPLETE" | "WRITES_FROZEN" | "WRITES_SUSPENDED" | "SHIELD_UNAVAILABLE" | "CATALOG_LIMIT_REACHED" | "TOO_MANY_NEW_ENTITIES" | "RATE_OUT_OF_BAND" | "CHANNEL_NOT_FOUND" | "CHANNEL_SHARED" | "MODIFIER_OUT_OF_BAND" | "CHANNEL_PAUSED" | "COMPANY_KEY_REQUIRED" | "BILLING_SETUP_REQUIRED" | "OWNER_HAS_ACCOUNT" | "SANDBOX_LIMIT" | "CONFIRMATION_MISMATCH" | "PROPERTY_NOT_REMOVABLE" | "PROPERTY_NOT_CHANGEABLE" | "PROPERTY_BUSY" | "PRICE_UNAVAILABLE" | "CONNECT_LINK_NOT_FOUND" | "CONNECT_LINKS_UNAVAILABLE" | "CHANNEL_NOT_AVAILABLE" | "LIVE_KEY_REQUIRED" | "NOT_READY" | "KEY_NOT_FOUND" | "KEY_LIMIT" | "KEY_REVOKED" | "KEY_ALREADY_ROTATING" | "SCOPES_INVALID" | "ALLOWED_CIDRS_INVALID" | "REASON_REQUIRED" | "SUPPORT_TICKET_NOT_FOUND" | "SUPPORT_TICKET_CLOSED";
+    code: "API_KEY_INVALID" | "API_KEY_REVOKED" | "API_KEY_EXPIRED" | "CONNECT_API_NOT_CONFIGURED" | "IP_NOT_ALLOWED" | "SCOPE_MISSING" | "PROPERTY_UNAVAILABLE" | "CHANNEL_MANAGER_DISABLED" | "PMS_NOT_AVAILABLE" | "VALIDATION" | "RANGE_INVALID" | "HORIZON" | "TOO_MANY_UPDATES" | "TOO_MANY_CELLS" | "UNKNOWN_ROOM_TYPE" | "UNKNOWN_RATE_PLAN" | "CURRENCY_MISMATCH" | "RATE_LIMITED" | "NOTHING_ACCEPTED" | "BATCH_NOT_FOUND" | "IDEMPOTENCY_KEY_INVALID" | "IDEMPOTENCY_KEY_REUSED" | "IDEMPOTENCY_IN_FLIGHT" | "STAY_INVALID" | "UNKNOWN_ROOM_TYPE_FOR_PLAN" | "OCCUPANCY_EXCEEDED" | "NO_AVAILABILITY" | "EXTERNAL_REFERENCE_REUSED" | "PAYMENT_NOT_ALLOWED" | "PAYMENT_EXCEEDS_TOTAL" | "TAXES_NOT_CONFIGURED" | "TAXES_INSIDE_RATES" | "BOOKING_NOT_FOUND" | "BOOKING_NOT_CANCELLABLE" | "BOOKING_NOT_PAYABLE" | "BOOKING_CHANGED" | "AMOUNT_OVER_BALANCE" | "PAYMENT_REFUSED" | "MODULE_NOT_ENTITLED" | "SANDBOX_ONLY" | "SANDBOX_KEY_REQUIRED" | "DOOR_KEY_INVALID" | "ROOM_TYPE_NOT_FOUND" | "RATE_PLAN_NOT_FOUND" | "CATALOG_CONFLICT" | "CATALOG_BUSY" | "CHANNEL_MANAGER_ERROR" | "WEBHOOK_ENDPOINT_NOT_FOUND" | "WEBHOOK_DELIVERY_NOT_FOUND" | "WEBHOOK_ENDPOINT_LIMIT" | "WEBHOOK_ENDPOINT_NOT_ACTIVE" | "WEBHOOK_ENDPOINT_SUSPENDED" | "WEBHOOK_PAYLOAD_EXPIRED" | "WEBHOOK_ACCESS_ENDED" | "WEBHOOKS_UNAVAILABLE" | "PROPERTY_REQUIRED" | "PROPERTY_NOT_FOUND" | "ARI_NOT_AUTHORITATIVE" | "ROUTE_NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "AUTH_BACKEND_UNAVAILABLE" | "BOOKING_NOT_MODIFIABLE" | "SANDBOX_NOT_FOUND" | "SANDBOX_INCOMPLETE" | "WRITES_FROZEN" | "WRITES_SUSPENDED" | "SHIELD_UNAVAILABLE" | "CATALOG_LIMIT_REACHED" | "TOO_MANY_NEW_ENTITIES" | "RATE_OUT_OF_BAND" | "CHANNEL_NOT_FOUND" | "CHANNEL_SHARED" | "MODIFIER_OUT_OF_BAND" | "CHANNEL_PAUSED" | "COMPANY_KEY_REQUIRED" | "BILLING_SETUP_REQUIRED" | "OWNER_HAS_ACCOUNT" | "SANDBOX_LIMIT" | "CONFIRMATION_MISMATCH" | "PROPERTY_NOT_REMOVABLE" | "PROPERTY_NOT_CHANGEABLE" | "ORGANISATION_NOT_FOUND" | "ORGANISATION_HAS_HOTELS" | "ORGANISATION_NOT_CLOSABLE" | "ORGANISATION_NOT_AVAILABLE" | "PROPERTY_EXISTS" | "PROPERTY_BUSY" | "PRICE_UNAVAILABLE" | "CONNECT_LINK_NOT_FOUND" | "CONNECT_LINKS_UNAVAILABLE" | "CHANNEL_NOT_AVAILABLE" | "LIVE_KEY_REQUIRED" | "NOT_READY" | "KEY_NOT_FOUND" | "KEY_LIMIT" | "KEY_REVOKED" | "KEY_ALREADY_ROTATING" | "SCOPES_INVALID" | "ALLOWED_CIDRS_INVALID" | "REASON_REQUIRED" | "SUPPORT_TICKET_NOT_FOUND" | "SUPPORT_TICKET_CLOSED";
     details?: unknown;
   };
 }
@@ -513,10 +530,12 @@ export interface Properties {
 }
 
 export interface PropertyCreate {
+  /** An existing client of yours, as GET /organisations lists it: the hotel joins that client's account and is billed on the client's subscription you pay for. Leave out owner when you send it. A client you closed yourself is re-opened by this request (its owner and staff can sign in again). Without it, a new client is created for the owner */
+  organisationId?: number;
   /** The hotel's name, as its guests know it */
   name: string;
-  /** The person who owns the hotel's account */
-  owner: {
+  /** The person who owns the hotel's account. Required for a new client; left out when organisationId names an existing one */
+  owner?: {
     name: string;
     /** The owner's own address. The sign-in details are sent here, never to you */
     email: string;
@@ -571,6 +590,8 @@ export interface PropertyCreated {
     /** The same in one sentence, with what to do next; may change, branch on state and reason */
     message: string;
   };
+  /** The client the hotel belongs to, as GET /organisations lists it: send it as organisationId to add the client's next hotel. null for a sandbox */
+  organisationId?: number | null;
   /** true: an earlier request with this X-Idempotency-Key already added this hotel; nothing new was made */
   replay: boolean;
 }
@@ -620,12 +641,12 @@ export interface PropertyRemoved {
   /** true: it was already removed before this request; the rest of the answer is where it stands now */
   replay: boolean;
   sandbox: boolean;
-  /** Nobody signs in to the hotel's account any more and no key reaches it */
+  /** No key reaches the hotel any more and it is gone from its client's account. The client's own sign-ins are not touched: closing a client is POST /organisations/{organisationId}/close */
   access: "CLOSED";
   billing: {
-    /** CANCELLED: the hotel's subscription is cancelled · NOT_BILLED: a sandbox, never billed */
-    state: "CANCELLED" | "NOT_BILLED";
-    /** ISO 8601 instant the subscription was cancelled; null for a sandbox */
+    /** ENDED: the hotel is off your invoice (its own lines ended and it no longer counts on the client's) · CANCELLED: removed before 14 Dec 2026, when removing a client's only hotel cancelled the client's subscription · NOT_BILLED: a sandbox, never billed */
+    state: "ENDED" | "CANCELLED" | "NOT_BILLED";
+    /** ISO 8601 instant the hotel left your invoice; null for a sandbox */
     cancelledAt: string | null;
   };
   channelManager: {
@@ -640,6 +661,53 @@ export interface PropertyRemoved {
       roomTypes: number | null;
       property: boolean;
     } | null;
+  };
+  /** The client the hotel belonged to. Removing a hotel never closes it: once liveHotels is 0 you may close it with POST /organisations/{id}/close, or add its next hotel with POST /properties and organisationId. null for a sandbox */
+  organisation?: {
+    id: number;
+    /** The client's hotels still on ZimmerStack after this removal */
+    liveHotels: number;
+    /** The client's account is closed: nobody signs in to it */
+    closed: boolean;
+  } | null;
+}
+
+export interface Organisations {
+  /** The clients you added and pay for, by name */
+  organisations: Array<{
+    /** Send it as organisationId to POST /properties to add a hotel to this client */
+    id: number;
+    /** The client's name, as its account holds it. POST /organisations/{id}/close asks for it exactly */
+    name: string;
+    /** ACTIVE: the client's owner and staff can sign in · CLOSED: the account is closed and nobody signs in */
+    status: "ACTIVE" | "CLOSED";
+    /** The client's hotels on ZimmerStack today */
+    liveHotels: number;
+    /** true: it has no hotels left and you may close it with POST /organisations/{id}/close */
+    closable: boolean;
+    /** true: it is CLOSED, you closed it yourself, and POST /properties with this organisationId re-opens it with its new hotel. A client ZimmerStack closed is re-opened by ZimmerStack */
+    reopenable: boolean;
+  }>;
+}
+
+export interface OrganisationClose {
+  /** The client's exact name, as GET /organisations prints it. Asked so a wrong id never closes a client */
+  confirm: string;
+}
+
+export interface OrganisationClosed {
+  id: number;
+  name: string;
+  closed: true;
+  /** true: it was already closed before this request */
+  replay: boolean;
+  /** Nobody signs in to the client's account any more: its owner, its staff and its keys are switched off. Nothing is deleted */
+  access: "CLOSED";
+  billing: {
+    /** The client's subscription you paid for is cancelled */
+    state: "CANCELLED";
+    /** ISO 8601 instant it was cancelled */
+    cancelledAt: string | null;
   };
 }
 
@@ -745,6 +813,47 @@ export interface AvailabilityRead {
   }>;
 }
 
+export interface AriChanges {
+  since: string;
+  until: string;
+  watched: boolean;
+  watchedSince: string | null;
+  complete: boolean;
+  availability: {
+    from: string;
+    to: string;
+    changes: Array<{
+      roomTypeId?: number;
+      ratePlanId?: number;
+      from: string;
+      to: string;
+    }>;
+    truncated: boolean;
+  } | null;
+  rates: {
+    from: string;
+    to: string;
+    changes: Array<{
+      roomTypeId?: number;
+      ratePlanId?: number;
+      from: string;
+      to: string;
+    }>;
+    truncated: boolean;
+  } | null;
+  restrictions: {
+    from: string;
+    to: string;
+    changes: Array<{
+      roomTypeId?: number;
+      ratePlanId?: number;
+      from: string;
+      to: string;
+    }>;
+    truncated: boolean;
+  } | null;
+}
+
 export interface AvailabilityWrite {
   updates: Array<{
     /** ZimmerStack room type id (GET /catalog). Name the room type by this or by roomTypeRef, exactly one */
@@ -767,6 +876,8 @@ export interface RatesRead {
   from: string;
   /** Hotel-local calendar date, YYYY-MM-DD */
   to: string;
+  /** Which price the cells are: ota (the default) the price the booking sites get, website the price the hotel's own booking page sells at. A night not for sale on the website is left out of a website read */
+  plane?: "ota" | "website";
   /** ISO 4217: the property's currency, the one every rate here is in */
   currency: string;
   /** Digits after the decimal point this currency's prices carry (ISO 4217): 2, 0 or 3 (§2.10) */
@@ -904,7 +1015,7 @@ export interface WriteAccepted {
   /** What this write did not do, or will not go on doing, one plain sentence each with a stable code and what to do (§2.20). Warnings first. At most 20; absent when there is nothing to say */
   notices?: Array<{
     /** Stable: branch on it. A code you do not know is a notice added later; show its message */
-    code: "NOT_SOURCE_OF_TRUTH" | "ROOM_TYPE_NOT_LINKED" | "PLAN_NOT_LINKED" | "PLAN_NOT_MAPPED" | "ROOM_STILL_ON_SALE" | "OTA_LINKED_RATES_NOT_REACHED" | "STAY_RULES_FROM_ANOTHER_PLAN" | "PER_OTA_PLANS_FOLLOW" | "PER_OTA_PLAN_FOLLOWS_PARENT" | "VALUE_HELD" | "COUNT_WAS_REFUSED" | "COUNT_ZERO_IS_NOT_STOP_SELL" | "STOP_SELL_IS_NOT_A_COUNT" | "COUNT_OPEN_BUT_PLANS_STOPPED" | "NEW_DATES_OPEN_CLOSED" | "FAR_NIGHTS_NEED_A_COUNT" | "ENGINE_WILL_REPRICE" | "ENGINE_WILL_RECOUNT" | "DRIFT_REPAIR_OFF";
+    code: "NOT_SOURCE_OF_TRUTH" | "ROOM_TYPE_NOT_LINKED" | "PLAN_NOT_LINKED" | "PLAN_NOT_MAPPED" | "ROOM_STILL_ON_SALE" | "OTA_LINKED_RATES_NOT_REACHED" | "STAY_RULES_FROM_ANOTHER_PLAN" | "PER_OTA_PLANS_FOLLOW" | "PER_OTA_PLAN_FOLLOWS_PARENT" | "VALUE_HELD" | "COUNT_WAS_REFUSED" | "COUNT_ZERO_IS_NOT_STOP_SELL" | "STOP_SELL_IS_NOT_A_COUNT" | "COUNT_OPEN_BUT_PLANS_STOPPED" | "NEW_DATES_OPEN_CLOSED" | "FAR_NIGHTS_NEED_A_COUNT" | "ENGINE_WILL_REPRICE" | "ENGINE_WILL_RECOUNT" | "DRIFT_REPAIR_OFF" | "COUNT_REOPENS_BOOKED_NIGHT";
     /** warning: our record shows what you sent does not do the whole job (something still sells, nothing is sent, a rule will undo it) · info: how it works, said so the next surprise is not one */
     level: "warning" | "info";
     /** What is going on, in a sentence a person can read; may change, do not branch on it */
@@ -923,6 +1034,8 @@ export interface WriteAccepted {
       /** BookingCom, Expedia, Agoda, Goibibo, AirBNB, … */
       kind: string;
     }>;
+    /** The bookings it is about, by the id GET /channel-bookings/{bookingId} and GET /direct-bookings/{bookingId} read */
+    bookingIds?: Array<number>;
     /** The first night it is about */
     dateFrom?: string;
     /** The last night it is about */
@@ -949,6 +1062,7 @@ export interface BatchStatus {
   pendingCells: number;
   /** Cells of this batch the channel manager refused: held, not re-sent (§6.6). More than 0 reads failed */
   parkedCells: number;
+  /** Why it has not landed. For a refused value: the channel manager's own words. While it waits on a sender that is failing: one fixed sentence that says what kind of failure it is. null when nothing is wrong */
   lastError: string | null;
   /** Cells written to our record that reach no channel, by room type or rate plan. Not-linked cells are not counted as pending (they are sent nowhere); not-mapped ones are sent and counted like any other */
   unreachable?: Array<{
@@ -968,12 +1082,13 @@ export interface SyncStatus {
   propertyId: number;
   /** true on a sandbox property (a zsk_test_ key): pushes land in our record and stop there, so IN_SYNC means recorded */
   sandbox: boolean;
-  /** false = nothing is pushed; ask ZimmerStack support */
+  /** false = the hotel is not live yet and nothing is pushed: GET /readiness says what is missing, POST /go-live switches it on */
   ariAuthoritative: boolean;
   inventory: {
     state: "IN_SYNC" | "PENDING" | "OUT_OF_SYNC" | "DISABLED";
     pendingCells: number;
     lastOkAt: string | null;
+    /** Why the last try failed, as one of these fixed sentences: The channel manager is limiting updates for now. They go out by themselves as the limit allows. · The channel manager did not answer. We keep trying; nothing is needed from you. · The channel manager refused our access for this hotel. We are looking at it; nothing is needed from you. · The channel manager did not accept the update. We keep trying, and we are looking at it. · The update could not be sent. We keep trying. null when nothing is wrong */
     lastError: string | null;
     outOfSyncSince: string | null;
   };
@@ -984,6 +1099,7 @@ export interface SyncStatus {
     parkedCells: number;
     lastPushAt: string | null;
     lastErrorAt: string | null;
+    /** Why the last try failed, as one of these fixed sentences: The channel manager is limiting updates for now. They go out by themselves as the limit allows. · The channel manager did not answer. We keep trying; nothing is needed from you. · The channel manager refused our access for this hotel. We are looking at it; nothing is needed from you. · The channel manager did not accept the update. We keep trying, and we are looking at it. · The update could not be sent. We keep trying. null when nothing is wrong */
     lastError: string | null;
     /** Nights where the last read of the channel manager found it holding something other than our record (a price or stay rule changed in its own screen or on an OTA extranet). 0 = the last read agreed. The cells are pushed as channel.drift.detected */
     driftCells?: number;
@@ -1014,6 +1130,7 @@ export interface SyncStatus {
     pendingCells: number;
     /** Cells of this batch the channel manager refused: held, not re-sent (§6.6). More than 0 reads failed */
     parkedCells: number;
+    /** Why it has not landed. For a refused value: the channel manager's own words. While it waits on a sender that is failing: one fixed sentence that says what kind of failure it is. null when nothing is wrong */
     lastError: string | null;
     /** Cells written to our record that reach no channel, by room type or rate plan. Not-linked cells are not counted as pending (they are sent nowhere); not-mapped ones are sent and counted like any other */
     unreachable?: Array<{
@@ -1083,6 +1200,52 @@ export interface BookingCancel {
   reason?: string;
 }
 
+export interface BookingLaterPayment {
+  /** What you collected, MAJOR units, above 0 and at most the booking's balanceDue */
+  amount: number | string;
+  /** How you collected it */
+  method: "ONLINE" | "CARD" | "UPI" | "NETBANKING" | "CASH";
+  /** Your gateway's payment or transaction id. The same reference again on this booking is the same payment */
+  reference: string;
+}
+
+export interface BookingModify {
+  /** The version of the booking you last read (its answer, GET /bookings/{bookingId}, or an api.booking.* webhook) */
+  expectedVersion: string;
+  /** Hotel-local calendar date, YYYY-MM-DD */
+  checkIn: string;
+  /** Exclusive: the checkout day is not a night */
+  checkOut: string;
+  /** Who stays, as it should read now */
+  guest: {
+    /** Full name as the guest typed it */
+    name: string;
+    /** Guest phone, digits with an optional leading + */
+    phone: string & string;
+    /** Guest email, when you have it; we write to it only if the owner switches our confirmation on */
+    email?: string;
+    /** Special requests for the desk; shown in the PMS, never sent anywhere */
+    notes?: string;
+  };
+  /** Every room the booking should have now: a room left out is cancelled */
+  rooms: Array<{
+    /** ZimmerStack room type id: roomTypes[].id from GET /catalog, never guessed */
+    roomTypeId: number;
+    /** Optional: the plan the guest booked, ratePlans[].id from GET /catalog; must belong to roomTypeId. Decides the meal plan; omitted = room only (EP) */
+    ratePlanId?: number;
+    /** Adults in this room; at most the room type's maxAdults */
+    adults: number;
+    /** Children in this room; default 0; at most the room type's maxChildren */
+    children?: number;
+    /** The nightly price YOU charged for this room, MAJOR units (e.g. 4500 or "4500.00"), 1 to 21474836, taxes as you sold them */
+    nightlyRate: number | string;
+    /** The room of this booking to change (rooms[].bookingRoomId of its answer); leave it out to add a room */
+    bookingRoomId?: number;
+  }>;
+  /** Why, or anything the desk should know; kept on the booking's history */
+  notes?: string;
+}
+
 export interface BookingsQuery {
   /** Created on or after this instant (ISO 8601); default: the last 7 days */
   since?: string;
@@ -1132,6 +1295,8 @@ export interface Booking {
     pushedBy: "inventory-drain";
   };
   replay: boolean;
+  /** Changes whenever the stay, the guest, the rooms or the money change, by the hotel or by you. Send it as expectedVersion on a modify: if the hotel changed the booking since, the modify is refused 409 BOOKING_CHANGED with the booking as it is now */
+  version: string;
   createdAt: string;
   cancelledAt: string | null;
   /** The hotel's own tax lines on this booking. Present only where the hotel has confirmed them (outside India); absent on every other booking */
@@ -1200,6 +1365,8 @@ export interface BookingsList {
       pushedBy: "inventory-drain";
     };
     replay: boolean;
+    /** Changes whenever the stay, the guest, the rooms or the money change, by the hotel or by you. Send it as expectedVersion on a modify: if the hotel changed the booking since, the modify is refused 409 BOOKING_CHANGED with the booking as it is now */
+    version: string;
     createdAt: string;
     cancelledAt: string | null;
     /** The hotel's own tax lines on this booking. Present only where the hotel has confirmed them (outside India); absent on every other booking */
@@ -1275,9 +1442,9 @@ export interface Channels {
     title: string | null;
     /** When our record last saw this connection (the nightly settings sweep) */
     seenAt: string;
-    /** Unresolved problems the channel manager reported for this connection */
+    /** The open problems of this connection. A problem that can end is listed until it ends; a report of one failed update is listed for 72 hours. Never a note of ZimmerStack's own checks */
     openIssues: Array<{
-      /** sync_error · rate_error · disconnect_channel · inventory_out_of_sync · … */
+      /** One of: disconnect_channel · inventory_out_of_sync · rates_out_of_sync · cm_linked_not_enabled · booking_unmapped_room · ari_drift · sync_error · sync_warning · rate_error · settings_changed · booking_unmapped_rate · ota_overbooking */
       event: string;
       raisedAt: string;
     }>;
@@ -1303,7 +1470,7 @@ export interface Channels {
       amount: number | null;
     } | null;
   }>;
-  /** Unresolved problems not tied to one connection (for example the inventory pipe out of sync) */
+  /** Open problems not tied to one connection (for example room counts not going out), by the same rule and the same names as openIssues */
   propertyIssues: Array<{
     event: string;
     raisedAt: string;
@@ -1329,7 +1496,7 @@ export interface RequestLog {
     status: number;
     /** data.code of a refusal (RATE_LIMITED, VALIDATION, …); null on a success */
     errorCode: string | null;
-    /** The address the request came from. One you do not recognise is the first sign of a leaked key */
+    /** The address the request came from. One you do not recognise is the first sign of a leaked key. It is null for a call made through the hosted MCP address: such a call comes from ZimmerStack's servers, so no address is kept */
     address: string | null;
     /** How long the answer took, in milliseconds */
     durationMs: number;
@@ -1339,6 +1506,14 @@ export interface RequestLog {
     propertyId: number | null;
     /** The key the request ran as; for a company key, its id on that hotel */
     keyId: number | null;
+    /** "mcp" for a call made through the hosted MCP address, by an AI tool trying your sandbox; null for a call your own software made */
+    via: "mcp" | null;
+    /** The MCP tool that made the call, for example "zimmerstack_sandbox_read". Only for a call made through the hosted MCP address; null otherwise */
+    tool: string | null;
+    /** The name the AI tool gave itself, its first word only, for example "claude-ai/1.4". Only for a call made through the hosted MCP address; null otherwise */
+    aiTool: string | null;
+    /** The MCP protocol revision the AI tool spoke, for example "2026-07-28". Only for a call made through the hosted MCP address; null otherwise */
+    protocolVersion: string | null;
   }>;
   /** More requests matched than limit: ask again with cursor = nextCursor */
   more: boolean;
@@ -1815,7 +1990,7 @@ export interface ChannelDriftEvent {
 }
 
 export interface ChannelConnectEvent {
-  type: "channel.connect.completed" | "channel.connect.expired";
+  type: "channel.connect.completed" | "channel.connect.expired" | "channel.connect.stuck";
   apiVersion: string;
   occurredAt: string;
   property: {
@@ -1833,6 +2008,11 @@ export interface ChannelConnectEvent {
       selling: boolean;
       opened?: boolean;
       futureBookings?: "pulled" | "failed" | "none";
+      stuck?: {
+        step: "details" | "mapping" | "start_selling";
+        code: string;
+        at: string;
+      };
     };
   };
   changes: null;
@@ -1843,8 +2023,130 @@ export interface ChannelConnectEvent {
   sequence: number;
 }
 
-/** One event of a hotel's log: the webhook's own envelope, with its sequence. Tell them apart by type: channel.booking.* and direct.booking.* carry data.booking, channel.sync.* carries data.sync, channel.drift.* carries data.drift, channel.connect.* carries data.connect. A later edition may add a type: skip one you do not know and keep its sequence as your place */
-export type LoggedEvent = ChannelBookingEvent | DirectBookingEvent | ChannelSyncEvent | ChannelDriftEvent | ChannelConnectEvent;
+export interface AriChangeEvent {
+  type: "ari.availability.changed" | "ari.rates.changed" | "ari.restrictions.changed";
+  apiVersion: string;
+  occurredAt: string;
+  property: {
+    id: number;
+    name: string;
+    currency: string;
+    timezone: string;
+  };
+  data: {
+    ari: {
+      from: string;
+      to: string;
+      changes: Array<{
+        roomTypeId?: number;
+        ratePlanId?: number;
+        from: string;
+        to: string;
+      }>;
+      truncated: boolean;
+    };
+  };
+  changes: null;
+  previous: null;
+  id: string;
+  mode: "live" | "test";
+  /** The event's place in this hotel's log: one higher than the hotel's last event, across every type. The same number rides the webhook */
+  sequence: number;
+}
+
+export interface ContentEvent {
+  type: "content.updated";
+  apiVersion: string;
+  occurredAt: string;
+  property: {
+    id: number;
+    name: string;
+    currency: string;
+    timezone: string;
+  };
+  data: {
+    content: {
+      version: string;
+      updatedAt: string | null;
+    };
+  };
+  changes: null;
+  previous: null;
+  id: string;
+  mode: "live" | "test";
+  /** The event's place in this hotel's log: one higher than the hotel's last event, across every type. The same number rides the webhook */
+  sequence: number;
+}
+
+export interface Content {
+  property: {
+    id: number;
+    name: string;
+    source: "WEBSITE" | "RECORD";
+    description: string | null;
+    address: {
+      line: string | null;
+      city: string | null;
+      state: string | null;
+      postalCode: string | null;
+      country: string | null;
+    };
+    location: {
+      lat: number;
+      lng: number;
+    } | null;
+    checkInTime: string | null;
+    checkOutTime: string | null;
+    images: Array<{
+      url: string;
+      alt: string | null;
+      width: number | null;
+      height: number | null;
+    }>;
+    amenities: Array<string>;
+    houseRules: Array<string>;
+    landmarks: Array<{
+      name: string;
+      distance: string | null;
+    }>;
+  };
+  roomTypes: Array<{
+    roomTypeId: number;
+    name: string;
+    maxAdults: number | null;
+    maxChildren: number | null;
+    description: string | null;
+    bedType: string | null;
+    areaSqft: number | null;
+    images: Array<{
+      url: string;
+      alt: string | null;
+      width: number | null;
+      height: number | null;
+      hero: boolean;
+    }>;
+    amenities: Array<string>;
+  }>;
+  ratePlans: Array<{
+    ratePlanId: number;
+    roomTypeId: number;
+    name: string;
+    mealPlan: string | null;
+    cancellation: {
+      name: string;
+      rules: Array<{
+        daysBefore: number;
+        refundBps: number;
+        label: string;
+      }>;
+    } | null;
+  }>;
+  updatedAt: string | null;
+  version: string;
+}
+
+/** One event of a hotel's log: the webhook's own envelope, with its sequence. Tell them apart by type: channel.booking.* and direct.booking.* carry data.booking, channel.sync.* carries data.sync, channel.drift.* carries data.drift, channel.connect.* carries data.connect, ari.*.changed carries data.ari, content.updated carries data.content. A later edition may add a type: skip one you do not know and keep its sequence as your place */
+export type LoggedEvent = ChannelBookingEvent | DirectBookingEvent | ChannelSyncEvent | ChannelDriftEvent | ChannelConnectEvent | AriChangeEvent | ContentEvent;
 
 export interface EventsList {
   /** Oldest first. Each item is the webhook's own envelope for that event (id, type, occurredAt, mode, sequence, property, data, changes, previous): see the webhook contract */
@@ -1991,6 +2293,17 @@ export interface WebhookEndpointCreated {
       lastErrorMessage: string | null;
     };
   };
+  /** An endpoint receives what happens after it is made. Bookings that arrived before stay in the lists: read them once */
+  earlierBookings?: {
+    /** A hotel's endpoint: its bookings still to come or in house that arrived before the endpoint and are never sent to it. null on a company endpoint, which reaches many hotels */
+    count: number | null;
+    /** The since (YYYY-MM-DD) that reaches the oldest of them; null when there are none, or on a company endpoint */
+    since: string | null;
+    /** The reads that fetch them: GET /channel-bookings and GET /direct-bookings, with that since when there is one */
+    read: Array<string>;
+    /** The same in one plain sentence */
+    message: string;
+  };
   /** The signing secret (whsec_…). Shown in this answer only: store it now. null on a replay of the same request (X-Idempotent-Replay: true): we keep no copy to show again, so rotate the secret if the first answer was lost */
   secret: string | null;
 }
@@ -2014,7 +2327,7 @@ export interface WebhookSecretRotated {
 
 export interface WebhookTest {
   /** Any event type an endpoint can receive, or zimmerstack.ping; default zimmerstack.ping */
-  eventType?: "channel.booking.created" | "channel.booking.modified" | "channel.booking.cancelled" | "direct.booking.created" | "direct.booking.modified" | "direct.booking.cancelled" | "channel.sync.alert" | "channel.sync.recovered" | "channel.drift.detected" | "channel.drift.healed" | "channel.connect.completed" | "channel.connect.expired" | "platform.incident.opened" | "platform.incident.updated" | "platform.incident.resolved" | "support.ticket.replied" | "support.ticket.closed" | "zimmerstack.ping";
+  eventType?: "channel.booking.created" | "channel.booking.modified" | "channel.booking.cancelled" | "direct.booking.created" | "direct.booking.modified" | "direct.booking.cancelled" | "channel.sync.alert" | "channel.sync.recovered" | "channel.drift.detected" | "channel.drift.healed" | "channel.connect.completed" | "channel.connect.expired" | "channel.connect.stuck" | "ari.availability.changed" | "ari.rates.changed" | "ari.restrictions.changed" | "content.updated" | "platform.incident.opened" | "platform.incident.updated" | "platform.incident.resolved" | "support.ticket.replied" | "support.ticket.closed" | "property.added" | "property.removed" | "api.booking.modified" | "api.booking.cancelled" | "api.booking.checked_in" | "api.booking.no_show" | "zimmerstack.ping";
 }
 
 export interface WebhookRecover {
@@ -3016,7 +3329,7 @@ export interface ConnectLink {
   channel: string;
   /** Its name as a person reads it */
   channelName: string;
-  /** pending: made, not opened · opened: someone is on the page · completed: Start selling was pressed · expired: it ran out first · revoked: you withdrew it, or a newer link replaced it */
+  /** pending: made, not opened · opened: someone is on the page · completed: the link's connection started selling, from the link's page or any other screen (since 4 Dec 2026) · expired: it ran out first · revoked: you withdrew it, or a newer link replaced it */
   status: "pending" | "opened" | "completed" | "expired" | "revoked";
   createdAt: string;
   /** The link opens until this instant */
@@ -3036,6 +3349,15 @@ export interface ConnectLink {
     name: string;
     maskedKey: string;
   };
+  /** Where the link's page stopped on something the hotel's person cannot get past there, and why (since 16 Dec 2026): the webhook channel.connect.stuck told it once. Finish from your side; null once the page goes on, on a completed link, and when it never stopped. An expired link keeps where it stood */
+  stuck: {
+    /** details: the booking site's details, or Airbnb's sign-in · mapping: matching rooms and rates · start_selling: Start selling */
+    step: "details" | "mapping" | "start_selling";
+    /** What stopped the page: one of x-zimmerstack.connectLinks.stuck, which says how to finish from your side */
+    code: string;
+    /** When the page stopped there */
+    at: string;
+  } | null;
 }
 
 export interface ConnectLinkList {
@@ -3047,7 +3369,7 @@ export interface ConnectLinkList {
     channel: string;
     /** Its name as a person reads it */
     channelName: string;
-    /** pending: made, not opened · opened: someone is on the page · completed: Start selling was pressed · expired: it ran out first · revoked: you withdrew it, or a newer link replaced it */
+    /** pending: made, not opened · opened: someone is on the page · completed: the link's connection started selling, from the link's page or any other screen (since 4 Dec 2026) · expired: it ran out first · revoked: you withdrew it, or a newer link replaced it */
     status: "pending" | "opened" | "completed" | "expired" | "revoked";
     createdAt: string;
     /** The link opens until this instant */
@@ -3067,6 +3389,15 @@ export interface ConnectLinkList {
       name: string;
       maskedKey: string;
     };
+    /** Where the link's page stopped on something the hotel's person cannot get past there, and why (since 16 Dec 2026): the webhook channel.connect.stuck told it once. Finish from your side; null once the page goes on, on a completed link, and when it never stopped. An expired link keeps where it stood */
+    stuck: {
+      /** details: the booking site's details, or Airbnb's sign-in · mapping: matching rooms and rates · start_selling: Start selling */
+      step: "details" | "mapping" | "start_selling";
+      /** What stopped the page: one of x-zimmerstack.connectLinks.stuck, which says how to finish from your side */
+      code: string;
+      /** When the page stopped there */
+      at: string;
+    } | null;
   }>;
 }
 
@@ -3092,7 +3423,7 @@ export interface ConnectLinkCreated {
     channel: string;
     /** Its name as a person reads it */
     channelName: string;
-    /** pending: made, not opened · opened: someone is on the page · completed: Start selling was pressed · expired: it ran out first · revoked: you withdrew it, or a newer link replaced it */
+    /** pending: made, not opened · opened: someone is on the page · completed: the link's connection started selling, from the link's page or any other screen (since 4 Dec 2026) · expired: it ran out first · revoked: you withdrew it, or a newer link replaced it */
     status: "pending" | "opened" | "completed" | "expired" | "revoked";
     createdAt: string;
     /** The link opens until this instant */
@@ -3112,6 +3443,15 @@ export interface ConnectLinkCreated {
       name: string;
       maskedKey: string;
     };
+    /** Where the link's page stopped on something the hotel's person cannot get past there, and why (since 16 Dec 2026): the webhook channel.connect.stuck told it once. Finish from your side; null once the page goes on, on a completed link, and when it never stopped. An expired link keeps where it stood */
+    stuck: {
+      /** details: the booking site's details, or Airbnb's sign-in · mapping: matching rooms and rates · start_selling: Start selling */
+      step: "details" | "mapping" | "start_selling";
+      /** What stopped the page: one of x-zimmerstack.connectLinks.stuck, which says how to finish from your side */
+      code: string;
+      /** When the page stopped there */
+      at: string;
+    } | null;
   };
   /** The address to send to the hotel's own person. It opens ONCE and is in this answer only: we keep a hash of its token, never the token. null on a replay of the same request (X-Idempotent-Replay: true): we keep no copy to show again, so make a new link if the first answer was lost (it withdraws this one) */
   url: string | null;
@@ -3119,6 +3459,136 @@ export interface ConnectLinkCreated {
   hotelStep: string | null;
   /** Earlier links for this hotel and booking site that nobody had opened, withdrawn by this one */
   withdrawn: number;
+}
+
+export interface ChannelMapping {
+  propertyId: number;
+  /** The OTA connection, as GET /channels names it */
+  channelId: string;
+  /** Our key of the booking site */
+  channel: string;
+  /** Its name as a person reads it */
+  channelName: string;
+  /** The booking site's brand word: what POST …/disconnect asks for in confirm */
+  confirmWord: string;
+  /** false while the connection is paused */
+  selling: boolean;
+  /** true where the booking site wants every line that can be matched to be matched before a save (Booking.com); false where a line may stay out */
+  mapEveryLine: boolean;
+  /** true where one line of each OTA rate carries its availability and stay rules (primary); the others carry a price only */
+  usesPrimary: boolean;
+  /** One line for each rate of each room the booking site sells, per occupancy where it prices by occupancy */
+  lines: Array<{
+    /** The line's id: what the PUT names it by. Read it again before each PUT: it follows what the booking site lists */
+    lineId: string;
+    /** The room as the booking site lists it */
+    otaRoom: {
+      code: string;
+      name: string;
+    };
+    /** The rate as the booking site lists it */
+    otaRate: {
+      code: string;
+      name: string;
+    };
+    /** The guests this line is priced for; null where the booking site matches a rate without one */
+    occupancy: number | null;
+    /** Our rate plan matched to this line now (its id from GET /catalog); null when none is */
+    ratePlanId: number | null;
+    /** This line carries the rate's availability and stay rules. Only meaningful where usesPrimary is true */
+    primary: boolean;
+    /** For a line with no match: the rate plan our own matching would propose, by name and occupancy; null when it has none. Never saved until you send it */
+    suggestedRatePlanId: number | null;
+    /** null: the line can be matched. Otherwise why not: DERIVED (the booking site derives it from another rate), READONLY, OCCUPANCY_UNKNOWN, OTHER_HOTEL (another hotel of the same account holds it) */
+    blocked: "DERIVED" | "READONLY" | "OCCUPANCY_UNKNOWN" | "OTHER_HOTEL" | null;
+    /** What this line holds on the channel manager for each of lineFields, by key; a field absent holds nothing */
+    values: Record<string, string | number | boolean>;
+  }>;
+  /** Fields the booking site's line form has beyond the room, the rate, the occupancy and the star, as the channel manager describes them; they come and go with the booking site (Agoda's Extra Bed Price was the first). Every one is optional. Empty for most booking sites */
+  lineFields: Array<{
+    /** What a line's values name it by */
+    key: string;
+    /** The channel manager's own name for it, e.g. Extra Bed Price */
+    name: string;
+    /** Its kind of value: text, a whole number, true or false, or one of options */
+    kind: "string" | "integer" | "boolean" | "select";
+    /** For kind select: the values it takes; empty otherwise */
+    options: Array<{
+      value: string;
+      label: string;
+    }>;
+    /** What a line left without a value gets; null: the field is left off such a line */
+    default: string | number | boolean | null;
+  }>;
+  /** The hotel's rate plans a line can be matched to: the ones that are on the channel manager */
+  ratePlans: Array<{
+    /** As GET /catalog gives it */
+    ratePlanId: number;
+    roomTypeId: number;
+    roomTypeName: string;
+    name: string;
+    occupancy: number | null;
+  }>;
+}
+
+export interface ChannelMappingWrite {
+  /** The WHOLE matching of the connection: a line that can be matched and is left out is unmatched by the save */
+  lines: Array<{
+    /** A line's id from GET …/mapping */
+    lineId: string;
+    /** Our rate plan for this line, or null to leave the line unmatched */
+    ratePlanId: number | null;
+    /** Where usesPrimary is true: this line carries the rate's availability and stay rules. Leave it out on every line of a rate to take the default */
+    primary?: boolean;
+    /** On a matched line: values for lineFields from GET …/mapping, by key, each of its kind; null clears a value the line holds. A field left out keeps what the line holds */
+    values?: Record<string, string | number | boolean | null>;
+  }>;
+}
+
+export interface ChannelMappingSaved {
+  channelId: string;
+  /** false when the connection already held exactly this matching: nothing was sent */
+  changed: boolean;
+  /** Lines matched after the save */
+  mapped: number;
+  /** Lines the save unmatched */
+  removed: number;
+  /** Lines that cannot be matched here, left as they were */
+  kept: number;
+  /** Lines left out where the booking site allows it. Each keeps selling at the prices and stay rules already set in the booking site's extranet: the ones you send reach it only once it is matched, while its room's rooms left still follow yours. A line in a room with nothing matched keeps the extranet's rooms left too, so nothing sent here closes it when the hotel is full */
+  unmatched: Array<{
+    otaRoom: string;
+    otaRate: string;
+    occupancy: number | null;
+  }>;
+  /** 0 everywhere but Airbnb, whose listings are matched one per request: send the same body again until it is 0 */
+  remaining: number;
+  /** true while Airbnb is still confirming a removal: wait a few seconds before the next request */
+  waiting: boolean;
+  /** What to do after a save that changed something: a full sync of this connection sends the newly matched rates their prices and room counts */
+  next: string;
+}
+
+export interface ChannelDisconnect {
+  /** The booking site's brand word, as confirmWord of GET …/mapping says it ("MakeMyTrip", "Booking.com"): the same word a person types to disconnect it on our screens. A wrong word is answered with the right one in data.details.expected */
+  confirm: string;
+}
+
+export interface ChannelDisconnected {
+  channelId: string;
+  /** true: the connection is removed. false only on Airbnb while listings are still being unlinked, one per request: send the same request again */
+  done: boolean;
+  /** Listings still linked before this request's removal; 0 when done */
+  remaining: number;
+  /** true while Airbnb is still confirming a removal: wait a few seconds before the next request */
+  waiting: boolean;
+}
+
+export interface ChannelConsole {
+  /** The channel console's address for this one hotel: open it in a browser or an iframe. It is in this answer only; null on a replay of the same request (X-Idempotent-Replay: true), so ask again for a new one */
+  url: string | null;
+  /** How long the session lasts from now */
+  expiresInSeconds: number;
 }
 
 export interface Readiness {
@@ -3300,7 +3770,7 @@ export interface HotelKeyRevoke {
 
 export interface WriteNotice {
   /** Stable: branch on it. A code you do not know is a notice added later; show its message */
-  code: "NOT_SOURCE_OF_TRUTH" | "ROOM_TYPE_NOT_LINKED" | "PLAN_NOT_LINKED" | "PLAN_NOT_MAPPED" | "ROOM_STILL_ON_SALE" | "OTA_LINKED_RATES_NOT_REACHED" | "STAY_RULES_FROM_ANOTHER_PLAN" | "PER_OTA_PLANS_FOLLOW" | "PER_OTA_PLAN_FOLLOWS_PARENT" | "VALUE_HELD" | "COUNT_WAS_REFUSED" | "COUNT_ZERO_IS_NOT_STOP_SELL" | "STOP_SELL_IS_NOT_A_COUNT" | "COUNT_OPEN_BUT_PLANS_STOPPED" | "NEW_DATES_OPEN_CLOSED" | "FAR_NIGHTS_NEED_A_COUNT" | "ENGINE_WILL_REPRICE" | "ENGINE_WILL_RECOUNT" | "DRIFT_REPAIR_OFF";
+  code: "NOT_SOURCE_OF_TRUTH" | "ROOM_TYPE_NOT_LINKED" | "PLAN_NOT_LINKED" | "PLAN_NOT_MAPPED" | "ROOM_STILL_ON_SALE" | "OTA_LINKED_RATES_NOT_REACHED" | "STAY_RULES_FROM_ANOTHER_PLAN" | "PER_OTA_PLANS_FOLLOW" | "PER_OTA_PLAN_FOLLOWS_PARENT" | "VALUE_HELD" | "COUNT_WAS_REFUSED" | "COUNT_ZERO_IS_NOT_STOP_SELL" | "STOP_SELL_IS_NOT_A_COUNT" | "COUNT_OPEN_BUT_PLANS_STOPPED" | "NEW_DATES_OPEN_CLOSED" | "FAR_NIGHTS_NEED_A_COUNT" | "ENGINE_WILL_REPRICE" | "ENGINE_WILL_RECOUNT" | "DRIFT_REPAIR_OFF" | "COUNT_REOPENS_BOOKED_NIGHT";
   /** warning: our record shows what you sent does not do the whole job (something still sells, nothing is sent, a rule will undo it) · info: how it works, said so the next surprise is not one */
   level: "warning" | "info";
   /** What is going on, in a sentence a person can read; may change, do not branch on it */
@@ -3319,6 +3789,8 @@ export interface WriteNotice {
     /** BookingCom, Expedia, Agoda, Goibibo, AirBNB, … */
     kind: string;
   }>;
+  /** The bookings it is about, by the id GET /channel-bookings/{bookingId} and GET /direct-bookings/{bookingId} read */
+  bookingIds?: Array<number>;
   /** The first night it is about */
   dateFrom?: string;
   /** The last night it is about */
@@ -3491,7 +3963,7 @@ export interface WritePreview {
   /** What this write did not do, or will not go on doing, one plain sentence each with a stable code and what to do (§2.20). Warnings first. At most 20; absent when there is nothing to say */
   notices?: Array<{
     /** Stable: branch on it. A code you do not know is a notice added later; show its message */
-    code: "NOT_SOURCE_OF_TRUTH" | "ROOM_TYPE_NOT_LINKED" | "PLAN_NOT_LINKED" | "PLAN_NOT_MAPPED" | "ROOM_STILL_ON_SALE" | "OTA_LINKED_RATES_NOT_REACHED" | "STAY_RULES_FROM_ANOTHER_PLAN" | "PER_OTA_PLANS_FOLLOW" | "PER_OTA_PLAN_FOLLOWS_PARENT" | "VALUE_HELD" | "COUNT_WAS_REFUSED" | "COUNT_ZERO_IS_NOT_STOP_SELL" | "STOP_SELL_IS_NOT_A_COUNT" | "COUNT_OPEN_BUT_PLANS_STOPPED" | "NEW_DATES_OPEN_CLOSED" | "FAR_NIGHTS_NEED_A_COUNT" | "ENGINE_WILL_REPRICE" | "ENGINE_WILL_RECOUNT" | "DRIFT_REPAIR_OFF";
+    code: "NOT_SOURCE_OF_TRUTH" | "ROOM_TYPE_NOT_LINKED" | "PLAN_NOT_LINKED" | "PLAN_NOT_MAPPED" | "ROOM_STILL_ON_SALE" | "OTA_LINKED_RATES_NOT_REACHED" | "STAY_RULES_FROM_ANOTHER_PLAN" | "PER_OTA_PLANS_FOLLOW" | "PER_OTA_PLAN_FOLLOWS_PARENT" | "VALUE_HELD" | "COUNT_WAS_REFUSED" | "COUNT_ZERO_IS_NOT_STOP_SELL" | "STOP_SELL_IS_NOT_A_COUNT" | "COUNT_OPEN_BUT_PLANS_STOPPED" | "NEW_DATES_OPEN_CLOSED" | "FAR_NIGHTS_NEED_A_COUNT" | "ENGINE_WILL_REPRICE" | "ENGINE_WILL_RECOUNT" | "DRIFT_REPAIR_OFF" | "COUNT_REOPENS_BOOKED_NIGHT";
     /** warning: our record shows what you sent does not do the whole job (something still sells, nothing is sent, a rule will undo it) · info: how it works, said so the next surprise is not one */
     level: "warning" | "info";
     /** What is going on, in a sentence a person can read; may change, do not branch on it */
@@ -3510,6 +3982,8 @@ export interface WritePreview {
       /** BookingCom, Expedia, Agoda, Goibibo, AirBNB, … */
       kind: string;
     }>;
+    /** The bookings it is about, by the id GET /channel-bookings/{bookingId} and GET /direct-bookings/{bookingId} read */
+    bookingIds?: Array<number>;
     /** The first night it is about */
     dateFrom?: string;
     /** The last night it is about */
@@ -3835,7 +4309,7 @@ export interface Explain {
   };
   /** The rules in force on this night that can change what you sent, each in a sentence */
   policies: Array<{
-    code: "NOT_SOURCE_OF_TRUTH" | "ROOM_TYPE_NOT_LINKED" | "PLAN_NOT_LINKED" | "PLAN_NOT_MAPPED" | "ROOM_STILL_ON_SALE" | "OTA_LINKED_RATES_NOT_REACHED" | "STAY_RULES_FROM_ANOTHER_PLAN" | "PER_OTA_PLANS_FOLLOW" | "PER_OTA_PLAN_FOLLOWS_PARENT" | "VALUE_HELD" | "COUNT_WAS_REFUSED" | "COUNT_ZERO_IS_NOT_STOP_SELL" | "STOP_SELL_IS_NOT_A_COUNT" | "COUNT_OPEN_BUT_PLANS_STOPPED" | "NEW_DATES_OPEN_CLOSED" | "FAR_NIGHTS_NEED_A_COUNT" | "ENGINE_WILL_REPRICE" | "ENGINE_WILL_RECOUNT" | "DRIFT_REPAIR_OFF" | "FOLLOWS_OTA_MOVES" | "WRITES_PAUSED" | "CLOSED_BY_ACTION";
+    code: "NOT_SOURCE_OF_TRUTH" | "ROOM_TYPE_NOT_LINKED" | "PLAN_NOT_LINKED" | "PLAN_NOT_MAPPED" | "ROOM_STILL_ON_SALE" | "OTA_LINKED_RATES_NOT_REACHED" | "STAY_RULES_FROM_ANOTHER_PLAN" | "PER_OTA_PLANS_FOLLOW" | "PER_OTA_PLAN_FOLLOWS_PARENT" | "VALUE_HELD" | "COUNT_WAS_REFUSED" | "COUNT_ZERO_IS_NOT_STOP_SELL" | "STOP_SELL_IS_NOT_A_COUNT" | "COUNT_OPEN_BUT_PLANS_STOPPED" | "NEW_DATES_OPEN_CLOSED" | "FAR_NIGHTS_NEED_A_COUNT" | "ENGINE_WILL_REPRICE" | "ENGINE_WILL_RECOUNT" | "DRIFT_REPAIR_OFF" | "COUNT_REOPENS_BOOKED_NIGHT" | "FOLLOWS_OTA_MOVES" | "WRITES_PAUSED" | "CLOSED_BY_ACTION";
     message: string;
   }>;
   searched: {
@@ -3885,6 +4359,10 @@ export interface Operations {
   "PATCH /properties/{propertyId}": { path: { propertyId: string | number }; query: undefined; body: PropertyChange; response: PropertyChanged };
   /** Remove a hotel you added (a software partner's company key) */
   "DELETE /properties/{propertyId}": { path: { propertyId: string | number }; query: { confirm: string }; body: undefined; response: PropertyRemoved };
+  /** Your clients (a software partner's company key) */
+  "GET /organisations": { path: undefined; query: undefined; body: undefined; response: Organisations };
+  /** Close a client you emptied (a software partner's company key) */
+  "POST /organisations/{organisationId}/close": { path: { organisationId: string | number }; query: undefined; body: OrganisationClose; response: OrganisationClosed };
   /** The property this key is for */
   "GET /property": { path: undefined; query: undefined; body: undefined; response: Property };
   /** Every budget this key sits under, with what is left and when it refills */
@@ -3904,7 +4382,7 @@ export interface Operations {
   /** Set absolute availability */
   "PUT /availability": { path: undefined; query: undefined; body: AvailabilityWrite; response: WritePreview | WriteAccepted };
   /** Rates as our record holds them (minor units) */
-  "GET /rates": { path: undefined; query: { from?: string; to?: string }; body: undefined; response: RatesRead };
+  "GET /rates": { path: undefined; query: { from?: string; to?: string; plane?: "ota" | "website" }; body: undefined; response: RatesRead };
   /** Set nightly sell prices */
   "PUT /rates": { path: undefined; query: undefined; body: RatesWrite; response: WritePreview | WriteAccepted };
   /** Restrictions as our record holds them */
@@ -3933,6 +4411,10 @@ export interface Operations {
   "GET /bookings/{bookingId}": { path: { bookingId: string | number }; query: undefined; body: undefined; response: Booking };
   /** Cancel a booking the API created; its nights re-open on the channels */
   "POST /bookings/{bookingId}/cancel": { path: { bookingId: string | number }; query: undefined; body: BookingCancel; response: Booking };
+  /** Change a booking the API created: its dates, rooms, party, guest or price, all at once */
+  "POST /bookings/{bookingId}/modify": { path: { bookingId: string | number }; query: undefined; body: BookingModify; response: Booking };
+  /** Record money you took after the booking: a deposit or the balance */
+  "POST /bookings/{bookingId}/payments": { path: { bookingId: string | number }; query: undefined; body: BookingLaterPayment; response: Booking };
   /** This key's own requests of the last 7 days */
   "GET /requests": { path: undefined; query: { since?: string; status?: string; limit?: number; cursor?: string }; body: undefined; response: RequestLog };
   /** The connected channels and their open issues, from our record */
@@ -3997,6 +4479,10 @@ export interface Operations {
   "POST /sandbox/bookings/{bookingId}/no-show": { path: { bookingId: string | number }; query: undefined; body: SandboxNoShow; response: SandboxBooking };
   /** Sandbox: a channel problem, or its end (the real channel.sync.alert / channel.sync.recovered) */
   "POST /sandbox/sync-events": { path: undefined; query: undefined; body: SandboxSyncEvent; response: SandboxSyncEventView };
+  /** The hotel's content: its story, photos, address and pin, times, rooms and cancellation policies */
+  "GET /content": { path: undefined; query: undefined; body: undefined; response: Content };
+  /** Which room counts, prices and stay rules changed since an instant */
+  "GET /ari/changes": { path: undefined; query: { since: string }; body: undefined; response: AriChanges };
   /** The hotel's ordered event log */
   "GET /events": { path: undefined; query: { after?: number; limit?: number }; body: undefined; response: EventsList };
   /** The bookings guests made on the hotel's own website, in the webhook's shape */
@@ -4023,6 +4509,14 @@ export interface Operations {
   "GET /connect-links/{linkId}": { path: { linkId: string | number }; query: undefined; body: undefined; response: ConnectLink };
   /** Withdraw a connect link */
   "POST /connect-links/{linkId}/revoke": { path: { linkId: string | number }; query: undefined; body: undefined; response: ConnectLink };
+  /** One OTA connection's mapping: the booking site's rooms and rates beside the hotel's rate plans */
+  "GET /properties/{propertyId}/channels/{channelId}/mapping": { path: { propertyId: string | number; channelId: string | number }; query: undefined; body: undefined; response: ChannelMapping };
+  /** Save one OTA connection's mapping (re-map its rooms and rate plans) */
+  "PUT /properties/{propertyId}/channels/{channelId}/mapping": { path: { propertyId: string | number; channelId: string | number }; query: undefined; body: ChannelMappingWrite; response: ChannelMappingSaved };
+  /** Disconnect one OTA connection of a hotel */
+  "POST /properties/{propertyId}/channels/{channelId}/disconnect": { path: { propertyId: string | number; channelId: string | number }; query: undefined; body: ChannelDisconnect; response: ChannelDisconnected };
+  /** Open the channel console for one hotel (a 15-minute address, shown once) */
+  "POST /properties/{propertyId}/channel-console": { path: { propertyId: string | number }; query: undefined; body: undefined; response: ChannelConsole };
   /** Is this hotel ready for your software to be its source of truth? */
   "GET /readiness": { path: undefined; query: undefined; body: undefined; response: Readiness };
   /** Make your software this hotel's source of truth */
@@ -4044,6 +4538,8 @@ export const OPERATIONS: Record<OperationKey, { idempotent: boolean; bodyRequire
   "POST /properties": { idempotent: true, bodyRequired: true },
   "PATCH /properties/{propertyId}": { idempotent: true, bodyRequired: true },
   "DELETE /properties/{propertyId}": { idempotent: false, bodyRequired: false },
+  "GET /organisations": { idempotent: false, bodyRequired: false },
+  "POST /organisations/{organisationId}/close": { idempotent: false, bodyRequired: true },
   "GET /property": { idempotent: false, bodyRequired: false },
   "GET /limits": { idempotent: false, bodyRequired: false },
   "GET /catalog": { idempotent: false, bodyRequired: false },
@@ -4068,6 +4564,8 @@ export const OPERATIONS: Record<OperationKey, { idempotent: boolean; bodyRequire
   "POST /bookings": { idempotent: true, bodyRequired: true },
   "GET /bookings/{bookingId}": { idempotent: false, bodyRequired: false },
   "POST /bookings/{bookingId}/cancel": { idempotent: true, bodyRequired: false },
+  "POST /bookings/{bookingId}/modify": { idempotent: true, bodyRequired: true },
+  "POST /bookings/{bookingId}/payments": { idempotent: true, bodyRequired: true },
   "GET /requests": { idempotent: false, bodyRequired: false },
   "GET /channels": { idempotent: false, bodyRequired: false },
   "PUT /channels/{channelId}/modifier": { idempotent: true, bodyRequired: true },
@@ -4100,6 +4598,8 @@ export const OPERATIONS: Record<OperationKey, { idempotent: boolean; bodyRequire
   "POST /support-tickets/{ticketId}/close": { idempotent: true, bodyRequired: false },
   "POST /sandbox/bookings/{bookingId}/no-show": { idempotent: true, bodyRequired: false },
   "POST /sandbox/sync-events": { idempotent: true, bodyRequired: true },
+  "GET /content": { idempotent: false, bodyRequired: false },
+  "GET /ari/changes": { idempotent: false, bodyRequired: false },
   "GET /events": { idempotent: false, bodyRequired: false },
   "GET /direct-bookings": { idempotent: false, bodyRequired: false },
   "GET /direct-bookings/{bookingId}": { idempotent: false, bodyRequired: false },
@@ -4113,6 +4613,10 @@ export const OPERATIONS: Record<OperationKey, { idempotent: boolean; bodyRequire
   "POST /connect-links": { idempotent: true, bodyRequired: true },
   "GET /connect-links/{linkId}": { idempotent: false, bodyRequired: false },
   "POST /connect-links/{linkId}/revoke": { idempotent: true, bodyRequired: false },
+  "GET /properties/{propertyId}/channels/{channelId}/mapping": { idempotent: false, bodyRequired: false },
+  "PUT /properties/{propertyId}/channels/{channelId}/mapping": { idempotent: true, bodyRequired: true },
+  "POST /properties/{propertyId}/channels/{channelId}/disconnect": { idempotent: true, bodyRequired: true },
+  "POST /properties/{propertyId}/channel-console": { idempotent: true, bodyRequired: false },
   "GET /readiness": { idempotent: false, bodyRequired: false },
   "POST /go-live": { idempotent: true, bodyRequired: false },
   "GET /properties/{propertyId}/keys": { idempotent: false, bodyRequired: false },

@@ -1,4 +1,4 @@
-import type { ChannelBooking, ChannelConnectEvent, ChannelDriftEvent, ChannelSyncEvent, Status, SupportTicket } from "./generated.ts";
+import type { Booking, ChannelBooking, ChannelConnectEvent, ChannelDriftEvent, ChannelSyncEvent, Status, SupportTicket } from "./generated.ts";
 
 /**
  * Verifying a webhook ZimmerStack sent you (Standard Webhooks: the `webhook-id`, `webhook-timestamp` and
@@ -37,12 +37,13 @@ export const SYNC_EVENT_TYPES = ["channel.sync.alert", "channel.sync.recovered"]
  */
 export const DRIFT_EVENT_TYPES = ["channel.drift.detected", "channel.drift.healed"] as const;
 /**
- * How a one-time connect link ended (`zs.connectLinks.create`): the hotel's person pressed Start selling
- * on the hosted page (`completed`), or the link ran out first (`expired`). A family of its own: an
- * endpoint receives it only when it lists the type. It names its hotel, so it is in the hotel's event
- * log with a sequence.
+ * What became of a one-time connect link (`zs.connectLinks.create`): the connection it carries started selling,
+ * from the hosted page or any other screen (`completed`), the link ran out first (`expired`), or its page stopped
+ * on something the hotel's person cannot get past there (`stuck`, since 16 Dec 2026: the link stays open and you
+ * finish from your side). A family of its own: an endpoint receives it only when it lists the type. It names its
+ * hotel, so it is in the hotel's event log with a sequence.
  */
-export const CONNECT_EVENT_TYPES = ["channel.connect.completed", "channel.connect.expired"] as const;
+export const CONNECT_EVENT_TYPES = ["channel.connect.completed", "channel.connect.expired", "channel.connect.stuck"] as const;
 /**
  * ZimmerStack's staff recorded an incident that touches one of your hotels, said where it stands, or
  * ended it. Sent ONCE PER ENDPOINT, not once per hotel: `data.incident.properties` names your hotels it
@@ -56,13 +57,45 @@ export const INCIDENT_EVENT_TYPES = ["platform.incident.opened", "platform.incid
  * not in the event log: `zs.supportTickets.get(id)` is the read.
  */
 export const SUPPORT_TICKET_EVENT_TYPES = ["support.ticket.replied", "support.ticket.closed"] as const;
+/**
+ * A hotel came into your company key's reach (`added`: you enrolled it, its owner allowed you, or our support let
+ * you in) or left it (`removed`: its owner took the access back, or its service ended). Start or stop syncing it.
+ * Sent to your LIVE company endpoints that list the type. No top-level `property` (the hotel is in `data.property`),
+ * no `sequence`, not in the event log: `zs.properties.list()` is the read.
+ */
+export const PROPERTY_EVENT_TYPES = ["property.added", "property.removed"] as const;
+/**
+ * A hotel's room counts (`availability`), prices (`rates`) or stay rules (`restrictions`) changed, whatever changed
+ * them. A NOTICE, never the values: `data.ari.changes` names the room types or rate plans and the nights, and you
+ * read them back with `zs.forProperty(id).availability.get`, `.rates.get` or `.restrictions.get`. At most one per hotel and kind
+ * a minute. It names its hotel, so it has a `sequence` and is in the event log.
+ */
+export const ARI_CHANGE_EVENT_TYPES = ["ari.availability.changed", "ari.rates.changed", "ari.restrictions.changed"] as const;
+/**
+ * The hotel's content changed (`content.updated`): its description, photos, amenities, a room type's or a rate
+ * plan's words. `data.content.version` is the new version; read it all back with `zs.content.get`. Told within
+ * about fifteen minutes of the change, with the hotel's `sequence`, in the event log with scope ari:read.
+ */
+export const CONTENT_EVENT_TYPES = ["content.updated"] as const;
+/**
+ * The hotel changed a booking you made with `zs.bookings.create`: cancelled it, checked the guest in, marked a no-show,
+ * or changed anything else (dates, rooms, guest, price, a payment at the desk: `modified`). Never your own change
+ * through the API. `data.booking` is the booking as `zs.bookings.get` reads it, with its `version`. Sent only to you
+ * (your company endpoints, or the hotel's endpoints for a hotel's own key). It names its hotel but has no `sequence`
+ * and is not in the event log: `zs.bookings.get(id)` is the read.
+ */
+export const API_BOOKING_EVENT_TYPES = ["api.booking.modified", "api.booking.cancelled", "api.booking.checked_in", "api.booking.no_show"] as const;
 export type SyncEventType = (typeof SYNC_EVENT_TYPES)[number];
 export type DriftEventType = (typeof DRIFT_EVENT_TYPES)[number];
 export type ConnectEventType = (typeof CONNECT_EVENT_TYPES)[number];
 export type IncidentEventType = (typeof INCIDENT_EVENT_TYPES)[number];
 export type SupportTicketEventType = (typeof SUPPORT_TICKET_EVENT_TYPES)[number];
+export type PropertyEventType = (typeof PROPERTY_EVENT_TYPES)[number];
+export type AriChangeEventType = (typeof ARI_CHANGE_EVENT_TYPES)[number];
+export type ContentEventType = (typeof CONTENT_EVENT_TYPES)[number];
+export type ApiBookingEventType = (typeof API_BOOKING_EVENT_TYPES)[number];
 /** Every type an endpoint can receive. A newer API may add more: `WebhookEvent.type` stays a string. */
-export type WebhookEventType = BookingEventType | SyncEventType | DriftEventType | ConnectEventType | IncidentEventType | SupportTicketEventType | "zimmerstack.ping";
+export type WebhookEventType = BookingEventType | SyncEventType | DriftEventType | ConnectEventType | IncidentEventType | SupportTicketEventType | PropertyEventType | AriChangeEventType | ContentEventType | ApiBookingEventType | "zimmerstack.ping";
 
 /** What every delivery carries. Deliveries are at-least-once: dedupe on `id`, order on `occurredAt`. */
 export interface WebhookEvent {
@@ -71,9 +104,9 @@ export interface WebhookEvent {
   /**
    * channel.booking.created · channel.booking.modified · channel.booking.cancelled (an OTA booking) ·
    * direct.booking.created · direct.booking.modified · direct.booking.cancelled (a booking on the hotel's own website) ·
-   * channel.sync.* · channel.drift.* · channel.connect.* · platform.incident.* · support.ticket.* · zimmerstack.ping.
-   * Narrow it with `isOtaBookingEvent`, `isWebsiteBookingEvent`, `isSyncEvent`, `isDriftEvent`, `isConnectEvent`,
-   * `isIncidentEvent` and `isSupportTicketEvent`.
+   * channel.sync.* · channel.drift.* · channel.connect.* · ari.*.changed · platform.incident.* · support.ticket.* · property.* ·
+   * zimmerstack.ping. Narrow it with `isOtaBookingEvent`, `isWebsiteBookingEvent`, `isSyncEvent`, `isDriftEvent`,
+   * `isConnectEvent`, `isAriChangeEvent`, `isIncidentEvent`, `isSupportTicketEvent` and `isPropertyEvent`.
    */
   type: string;
   apiVersion: string;
@@ -87,9 +120,9 @@ export interface WebhookEvent {
    */
   sequence?: number;
   /**
-   * The hotel the event is about. NOT THERE on `platform.incident.*` and `support.ticket.*`: those are about
-   * your account, not one hotel. If your endpoint lists them, check `isIncidentEvent` and
-   * `isSupportTicketEvent` before you read it.
+   * The hotel the event is about. NOT THERE on `platform.incident.*`, `support.ticket.*` and `property.*`: those
+   * are about your account, not one hotel's log. If your endpoint lists them, check `isIncidentEvent`,
+   * `isSupportTicketEvent` and `isPropertyEvent` before you read it.
    */
   property: { id: number; name: string; currency: string; timezone: string; [key: string]: unknown };
   data: { booking?: ChannelBooking; [key: string]: unknown };
@@ -141,11 +174,11 @@ export function isDriftEvent(event: WebhookEvent): event is DriftEvent {
   return isType(DRIFT_EVENT_TYPES, event) && Boolean(event.data?.drift);
 }
 
-/** How a one-time connect link ended, with `data.connect`. It names its hotel (`property`) and has a `sequence`. */
+/** What became of a one-time connect link, with `data.connect`. It names its hotel (`property`) and has a `sequence`. */
 export type ConnectEvent = WebhookEvent & { type: ConnectEventType; data: { connect: ChannelConnectEvent["data"]["connect"]; [key: string]: unknown } };
 
 /**
- * True for `channel.connect.completed` and `channel.connect.expired`. Match it to your link by
+ * True for `channel.connect.completed`, `channel.connect.expired` and `channel.connect.stuck`. Match it to your link by
  * `data.connect.linkId` (the id `zs.connectLinks.create` answered; the event never carries the link's
  * address or your `reference`, because the hotel's own endpoints hear it too).
  *
@@ -154,6 +187,11 @@ export type ConnectEvent = WebhookEvent & { type: ConnectEventType; data: { conn
  * `channel.booking.created`), "failed" (the pull did not run; selling is on all the same) or "none"
  * (that booking site offers no such pull). `expired`: `opened` says whether anyone opened the link, and
  * `channelId` is set when the page saved a connection nobody started: it exists, paused.
+ *
+ * `stuck`: the page stopped, and `stuck` says where (`step`: details, mapping or start_selling), why (`code`,
+ * one of the contract's `x-zimmerstack.connectLinks.stuck`, which says how to finish from your side) and when
+ * (`at`). Sent once for each stop; the link stays open, and `zs.connectLinks.get(linkId)` reads the same `stuck`
+ * until the page goes on. An `expired` event carries `stuck` too when the link ran out while stopped.
  */
 export function isConnectEvent(event: WebhookEvent): event is ConnectEvent {
   return isType(CONNECT_EVENT_TYPES, event) && Boolean(event.data?.connect);
@@ -218,6 +256,23 @@ export interface SupportTicketEvent {
   data: { ticket: TicketInEvent; message: { id: number; author: "zimmerstack"; body: string; truncated: boolean; createdAt: string } | null };
 }
 
+/**
+ * A `property.*` delivery: a hotel came into your company key's reach or left it. `data.property` is the hotel as
+ * `GET /properties` lists it, with whether it has the PMS (`pms`: the booking routes take bookings for it).
+ * NO top-level `property` and NO `sequence`.
+ */
+export interface PropertyEvent {
+  id: string;
+  type: PropertyEventType;
+  apiVersion: string;
+  occurredAt: string;
+  mode: "live" | "test";
+  data: {
+    property: { id: number; name: string; currency: string; timezone: string; channelManager: boolean; pms: boolean };
+    reason: "enrolled" | "owner_allowed" | "support_granted" | "owner_revoked" | "service_ended";
+  };
+}
+
 /** Anything a guard can look at: a verified delivery, or a body you parsed yourself. */
 type Typed = { type?: unknown; data?: unknown } | null | undefined;
 const dataOf = (event: Typed): Record<string, unknown> => (event && typeof event.data === "object" && event.data !== null ? (event.data as Record<string, unknown>) : {});
@@ -237,6 +292,77 @@ export function isIncidentEvent(event: Typed): event is IncidentEvent {
 /** True for `support.ticket.replied` and `support.ticket.closed`. Check it BEFORE reading `event.property`: it has none. */
 export function isSupportTicketEvent(event: Typed): event is SupportTicketEvent {
   return isType(SUPPORT_TICKET_EVENT_TYPES, event) && Boolean(dataOf(event).ticket);
+}
+
+/**
+ * True for `property.added` and `property.removed`. Check it BEFORE reading `event.property`: the hotel is in
+ * `event.data.property`.
+ *
+ * @example
+ * if (isPropertyEvent(event)) return event.type === "property.added" ? startSync(event.data.property.id) : stopSync(event.data.property.id);
+ */
+export function isPropertyEvent(event: Typed): event is PropertyEvent {
+  return isType(PROPERTY_EVENT_TYPES, event) && Boolean(dataOf(event).property);
+}
+
+/**
+ * A hotel's prices, room counts or stay rules changed (`ari.availability.changed`, `ari.rates.changed`,
+ * `ari.restrictions.changed`): which room types or rate plans, on which nights (`from` and `to` inclusive). When
+ * `truncated`, read the whole `data.ari.from`–`data.ari.to` window.
+ */
+export type AriChangeEvent = WebhookEvent & {
+  type: AriChangeEventType;
+  data: { ari: { from: string; to: string; changes: Array<{ roomTypeId?: number; ratePlanId?: number; from: string; to: string }>; truncated: boolean } };
+};
+
+/**
+ * True for `ari.availability.changed`, `ari.rates.changed` and `ari.restrictions.changed`.
+ *
+ * @example
+ * if (isAriChangeEvent(event) && event.type === "ari.rates.changed") {
+ *   const { from, to } = event.data.ari;
+ *   await refreshRates(event.property.id, await zs.forProperty(event.property.id).rates.get({ from, to }));
+ * }
+ */
+export function isAriChangeEvent(event: Typed): event is AriChangeEvent {
+  return isType(ARI_CHANGE_EVENT_TYPES, event) && Boolean(dataOf(event).ari);
+}
+
+/** The hotel's content changed (`content.updated`): its new `version` and when it last changed. */
+export type ContentEvent = WebhookEvent & {
+  type: ContentEventType;
+  data: { content: { version: string; updatedAt: string | null } };
+};
+
+/**
+ * True for `content.updated`.
+ *
+ * @example
+ * if (isContentEvent(event)) await savePages(await zs.forProperty(event.property.id).content.get());
+ */
+export function isContentEvent(event: Typed): event is ContentEvent {
+  return isType(CONTENT_EVENT_TYPES, event) && Boolean(dataOf(event).content);
+}
+
+/** The hotel changed a booking you made (`api.booking.*`): the booking as `zs.bookings.get` reads it. */
+export interface ApiBookingEvent {
+  id: string;
+  type: ApiBookingEventType;
+  apiVersion: string;
+  occurredAt: string;
+  mode: "live" | "test";
+  property: { id: number; name: string; currency: string; timezone: string };
+  data: { booking: Booking };
+}
+
+/**
+ * True for `api.booking.modified`, `.cancelled`, `.checked_in` and `.no_show`.
+ *
+ * @example
+ * if (isApiBookingEvent(event)) await mirrorBooking(event.data.booking); // keep its version for your next modify
+ */
+export function isApiBookingEvent(event: Typed): event is ApiBookingEvent {
+  return isType(API_BOOKING_EVENT_TYPES, event) && Boolean(dataOf(event).booking);
 }
 
 export class ZimmerStackWebhookError extends Error {

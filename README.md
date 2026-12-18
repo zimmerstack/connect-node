@@ -185,6 +185,7 @@ calls ZimmerStack.
 | Change a hotel | `zs.properties.update(propertyId, changes)` |
 | Remove a hotel I added | `zs.properties.delete(propertyId, { confirm })` |
 | Let a hotel connect a booking site itself | `zs.connectLinks.create({ propertyId, channel })` |
+| Re-map or disconnect one OTA of a hotel, or open its channel console | `zs.connections.mapping(propertyId, channelId)` · `zs.connections.saveMapping(propertyId, channelId, lines)` · `zs.connections.disconnect(propertyId, channelId, confirm)` · `zs.connections.openConsole(propertyId)` |
 | Check that a hotel is ready, and make my software its source of truth | `zs.readiness.get()` · `zs.readiness.goLive()` |
 | Make, replace and revoke the keys I made on a hotel | `zs.hotelKeys.create(propertyId, body)` · `zs.hotelKeys.rotate(propertyId, keyId)` · `zs.hotelKeys.revoke(propertyId, keyId, { reason })` |
 | Read my bills and how many hotels I may still add | `zs.billing.get()` · `zs.billing.invoices()` · `zs.billing.nextInvoice()` |
@@ -430,7 +431,9 @@ type. Narrow them with `isSyncEvent`, `isDriftEvent`, `isConnectEvent`, `isIncid
 - `channel.drift.detected` and `channel.drift.healed`: the nightly check found a booking site's side
   holding something other than what you sent, sent your value again, and later found them agreeing.
 - `channel.connect.completed` and `channel.connect.expired`: a connect link you made ended. The hotel
-  started selling on the booking site, or the link ran out first.
+  started selling on the booking site, or the link ran out first. `channel.connect.stuck`: its page stopped
+  on something the hotel's person cannot get past there; the link stays open, `data.connect.stuck` says
+  where and why, and you finish from your side.
 - `platform.incident.opened`, `.updated` and `.resolved`: ZimmerStack recorded a problem on its own
   side that touches your hotels, and later ended it.
 - `support.ticket.replied` and `support.ticket.closed`: ZimmerStack answered your support ticket.
@@ -560,7 +563,8 @@ With a test key (`zsk_test_`) the same two calls make and delete a practice hote
 safely.
 
 ```ts
-// Add a hotel. Its owner gets the sign-in details by email; they are never sent to you.
+// Add a hotel. Its owner gets the sign-in details by email (unless your partner portal's Settings
+// turn that off: then you hand them over from the portal); they are never sent to your software.
 const added = await zs.properties.create({
   name: "Ganga Guest House",
   owner: { name: "Meera Joshi", email: "meera@gangaguesthouse.example", phone: "+91 98765 43210" },
@@ -633,7 +637,8 @@ await sendOnceTheStepIsDone(shownOnce(made)); // then the link
 
 The hotel's person opens the link on ZimmerStack's page and types the hotel's id at the booking site
 (MakeMyTrip and Goibibo also ask for the access token they give). Then they confirm each room and
-rate match, and press Start selling. You then receive `channel.connect.completed`. No call takes the
+rate match, and press Start selling. You then receive `channel.connect.completed`. If the page stops on
+something the person cannot get past, you receive `channel.connect.stuck` at once. No call takes the
 booking site's details or a match. A link is made with a **live** key only: a practice hotel has no
 booking site to connect. Permission: `channels:connect`.
 
@@ -676,6 +681,73 @@ an empty value to store by mistake.
 
 Guides: <https://docs.zimmerstack.com/guides/connect-an-ota> · <https://docs.zimmerstack.com/partner/go-live> ·
 <https://docs.zimmerstack.com/guides/keys-and-scopes#hotel-keys>
+
+## Re-map or disconnect one OTA, or open the channel console
+
+Once a booking site is connected, a **company key** can manage that connection for the hotel without the
+partner portal. Permission: `channels:connect`, the same one a connect link needs. A **live** key only: a
+practice hotel has no real OTA. The hotel is the first argument of every call, so `forProperty` is not
+read here.
+
+**The mapping** says which of the hotel's rate plans feeds each room and rate of the booking site.
+
+```ts
+const hotel = zs.forProperty(61);
+const { channels } = await hotel.channels.list();
+const channelId = channels[0]!.channelId;
+
+const mapping = await zs.connections.mapping(61, channelId); // asks the booking site, so it takes a few seconds
+// One line for each rate of each room. `chosen` is what a person picked on your screen, by lineId.
+const lines = mapping.lines
+  .filter((line) => !line.blocked) // a blocked line cannot be matched, and a save never changes it
+  .map((line) => ({ lineId: line.lineId, ratePlanId: chosen.get(line.lineId) ?? line.ratePlanId }));
+
+const saved = await zs.connections.saveMapping(61, channelId, lines);
+if (saved.changed && saved.remaining === 0) await hotel.channels.fullSync(channelId); // send the new matches their prices
+```
+
+- `lines` is the **whole** matching. A line you leave out, or send with `ratePlanId: null`, is unmatched
+  by the save. Read the mapping again before each save.
+- A line with no match may carry `suggestedRatePlanId`. Show it to a person. It is never saved until you
+  send it.
+- A matching that breaks a rule of the booking site throws `VALIDATION`, and nothing is changed.
+  `details.problems` names each line and why.
+- A new matching sends no price by itself. After a save with `changed: true`, run one full sync of that
+  OTA, as above.
+- Airbnb matches one listing per request. While `remaining` is above 0, call `saveMapping` again with the
+  same lines; wait a few seconds first when `waiting` is true.
+
+**Disconnect one OTA.** This removes one booking site's connection from the hotel: the booking site stops
+receiving rates and availability, and its bookings stop reaching you.
+
+```ts
+// A person types the booking site's brand word on your screen: mapping.confirmWord, here "Booking.com".
+const result = await zs.connections.disconnect(61, channelId, typedByThePerson);
+if (!result.done) console.log("Airbnb: call again,", result.remaining, "listings are still linked");
+```
+
+- `confirm` is the booking site's brand word. A wrong word throws `CONFIRMATION_MISMATCH` with the right
+  word in `details.expected`, and nothing is changed.
+- It does not close the hotel's listing. The hotel closes or updates the listing in the booking site's
+  extranet.
+- Let a person press it, on a button that names the booking site. Never call it from a loop, a timer or a
+  clean-up script. To connect the booking site again, make a new connect link.
+
+**The channel console** shows every connection of one hotel, with its settings, its mapping and its
+messages, as the partner portal does.
+
+```ts
+const session = await zs.connections.openConsole(61);
+if (session.url) return Response.redirect(session.url); // straight to the browser of the person who asked
+```
+
+- The `url` works once, for 15 minutes (`expiresInSeconds`), and is in this answer only. If the answer is
+  a repeat of an earlier request, `url` is null: call again for each session.
+- Never store it, never log it and never send it to anyone outside your team. Whoever opens it acts on
+  the hotel's connections.
+
+A saved mapping, a disconnect and each console session are written on the hotel's activity log, which
+the hotel's owner reads, with your key's name.
 
 ## Your bills, support and status
 
@@ -898,6 +970,12 @@ office address are not held to the address's limit.
 | `cells` | `cells` | property (all its keys) | 60 s sliding | 20,000 | cells a property's writes name after range expansion, charged before anything is read or written. A dry run is charged the same cells as the write it previews; a close or a reopen (POST /availability/close) is charged the room type's count and each of its rate plans for every night |
 | `company` | `company` | company key (all its hotels) | 60 s sliding | 1,200 | every request on one company key, across all its hotels (each hotel keeps its own key and property budgets too) |
 | `global` | `global` | everyone | 60 s sliding | 3,000 | every authenticated request on the Connect API, all keys together; test keys count in a ceiling of their own of the same size, so a sandbox never spends what live hotels use |
+| `hosted` | `hosted` | everyone, through the hosted MCP address | 60 s sliding | 1,200 | every call ZimmerStack's hosted MCP address makes for an AI tool, every sandbox key together, once it reaches a key lookup. A call from your own machine, the MCP server of the npm package included, is never counted here |
+| `hosted-partner` | `hosted-partner` | partner, through the hosted MCP address | 60 s sliding | 120 | the calls the hosted MCP address makes with one partner's sandbox keys together: its company key and the keys it made in the partner portal. A sandbox key a hotel's owner made is counted with that owner's other keys |
+| `hosted-partner-day` | — | partner, through the hosted MCP address | rolling 24 hours | 5,000 | the same calls per ROLLING 24 HOURS (not per minute): one partner's sandbox keys together, through the hosted MCP address |
+| `hosted-key-auth` | `hosted-key-auth` | key, through the hosted MCP address | 60 s sliding | 5 | 401 and 403 IP_NOT_ALLOWED answers to one key (its first twelve characters) through the hosted MCP address; past it that key is refused there before any lookup. What the same key does from your own machine is counted apart |
+| `hosted-sender-auth` | `hosted-sender-auth` | sender, through the hosted MCP address | 60 s sliding | 10 | 401 API_KEY_INVALID answers (a key nobody made) to one sender through the hosted MCP address. A sender is the network the AI tool calls from, which the hosted address tells apart without passing on an address; past it a key that has not worked through the hosted address in the last 24 hours is refused from that sender before any lookup, and one that has keeps working. A key we made that fails there (revoked, expired, an address list) is counted for that key alone |
+| `hosted-auth` | `hosted-auth` | everyone, through the hosted MCP address | 60 s sliding | 300 | 401 API_KEY_INVALID answers (a key nobody made) through the hosted MCP address, every sender together; past it a key that has not worked there in the last 24 hours is refused before any lookup, and one that has keeps working |
 | `bookings` | `bookings` | key | 60 s sliding | 20 | POST /bookings on one key |
 | `property-bookings` | `property-bookings` | property (all its keys) | 60 s sliding | 40 | POST /bookings on all of a property's keys together |
 | `property-bookings-day` | — | property (all its keys) | rolling 24 hours | 500 | POST /bookings per property per ROLLING 24 HOURS (not per minute); the owner can raise it per property |
@@ -1014,20 +1092,46 @@ up any part of the API, and try a call on your practice hotel before it writes c
 | `zimmerstack_sandbox_close` | Close a room type everywhere on your practice hotel, or reopen it. |
 | `zimmerstack_sandbox_fault` | Make the practice hotel's pretend booking site refuse a price, slow down or go down, so your handling can be tried. |
 
+<!-- mcp-setup:begin (generated from packages/mcp-setup; run `pnpm --dir apps/connect-sdk run generate`) -->
+**Nothing to install.** The helper is also at an address of ours. Your AI tool needs two things: the
+address, and your test key. It sends the key in a header named `Authorization`.
+
+```text
+https://mcp.zimmerstack.com/mcp
+```
+
+The steps for Claude Code, Claude, Cursor, VS Code, Codex and Gemini CLI: <https://mcp.zimmerstack.com>
+
+**Or run it on your own computer.**
+
+**Claude Code**
+
 ```bash
-# Claude Code
 claude mcp add zimmerstack -- npx -y @zimmerstack/connect mcp
 ```
 
-```json
-// Cursor (.cursor/mcp.json) and Claude Code's project file (.mcp.json)
-{ "mcpServers": { "zimmerstack": { "command": "npx", "args": ["-y", "@zimmerstack/connect", "mcp"] } } }
-```
+**Cursor and others.** Cursor reads `.cursor/mcp.json`. Claude Code's project file is `.mcp.json`.
 
-The helper runs on your own machine. It reads `ZIMMERSTACK_CONNECT_KEY` from the environment, or from
-your project's `.env.local` or `.env`, so the key never goes into the agent's settings file. It uses a
-test key only and refuses a live one, so an agent cannot change a real hotel through it. Without a key,
-the rules and the lookups still work.
+```json
+{
+  "mcpServers": {
+    "zimmerstack": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@zimmerstack/connect",
+        "mcp"
+      ]
+    }
+  }
+}
+```
+<!-- mcp-setup:end -->
+
+Started this way, the helper runs on your own machine. It reads `ZIMMERSTACK_CONNECT_KEY` from the
+environment, or from your project's `.env.local` or `.env`, so the key never goes into the agent's
+settings file. It uses a test key only and refuses a live one, so an agent cannot change a real hotel
+through it. Without a key, the rules and the lookups still work.
 
 The whole API in one file an agent can read: <https://docs.zimmerstack.com/llms-full.txt>.
 More: <https://docs.zimmerstack.com/guides/build-with-ai>

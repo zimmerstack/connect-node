@@ -13,11 +13,18 @@ import {
   type BillingNextInvoice,
   type Booking,
   type BookingCancel,
+  type BookingLaterPayment,
+  type BookingModify,
   type BookingCreate,
   type Catalog,
   type CatalogDeleteResult,
   type CatalogUpsertResult,
   type ChannelBooking,
+  type ChannelConsole,
+  type ChannelDisconnected,
+  type ChannelMapping,
+  type ChannelMappingSaved,
+  type ChannelMappingWrite,
   type CloseResult,
   type CloseRoomType,
   type ConnectLink,
@@ -47,6 +54,8 @@ import {
   type PropertyCreated,
   type PropertyFullSyncResult,
   type PropertyRemoved,
+  type Organisations,
+  type OrganisationClosed,
   type RatePlansUpsert,
   type RatesResendAccepted,
   type RatesWrite,
@@ -86,6 +95,7 @@ import {
 } from "./generated.ts";
 import { checkKey } from "./key.ts";
 import { buildGrid, cellsOf, chunk, toRanges, type Grid, type GridEdits, type ModifierStep } from "./grid.ts";
+import { newerThan, newerVersionLine } from "./newer.ts";
 
 /* ───────────────────────────── options ───────────────────────────── */
 
@@ -129,7 +139,9 @@ export type ClientEvent =
   /** A wait of more than a minute that the client is holding the call for. `message` reads "PUT /rates lands in about 25 minutes (…)". */
   | { type: "wait"; operation: string; scope: string | undefined; waitMs: number; landsAt: string; message: string }
   /** A budget frees too late to hold the call for: it comes back to you as a retryable error. `freesAt` is when to send it again. */
-  | { type: "deferred"; operation: string; scope: string | undefined; retryAfterSeconds: number; freesAt: string; message: string };
+  | { type: "deferred"; operation: string; scope: string | undefined; retryAfterSeconds: number; freesAt: string; message: string }
+  /** An answer named a version of this package above the one running (`current`). Told once per client; the version you run keeps working. */
+  | { type: "newer-version"; current: string; latest: string; message: string };
 
 /** Per-call options of a write. */
 export interface WriteOptions {
@@ -257,7 +269,7 @@ const CATALOG_TTL_MS = 10 * 60_000;
  * The client sends a key for them, so a cancel whose answer was lost can be sent again and never lands
  * twice. Once the generated table (`OPERATIONS`) says the same, this list changes nothing.
  */
-export const KEYED_WRITES: ReadonlySet<string> = new Set(["POST /bookings/{bookingId}/cancel", "POST /sandbox/bookings/{bookingId}/cancel", "POST /sandbox/bookings/{bookingId}/modify"]);
+export const KEYED_WRITES: ReadonlySet<string> = new Set(["POST /bookings/{bookingId}/cancel", "POST /bookings/{bookingId}/modify", "POST /bookings/{bookingId}/payments", "POST /sandbox/bookings/{bookingId}/cancel", "POST /sandbox/bookings/{bookingId}/modify"]);
 
 /** Routes about the partner's own company: they read no X-ZS-Property, so the client sends none. */
 const COMPANY_ROUTES = ["/webhook-endpoints", "/connect-links", "/billing", "/support-tickets"] as const;
@@ -315,6 +327,44 @@ function env(name: string): string | undefined {
 
 function underTestRunner(): boolean {
   return env("NODE_ENV") === "test" || Boolean(env("VITEST") || env("JEST_WORKER_ID") || env("NODE_TEST_CONTEXT"));
+}
+
+/** Whether this process has had its one warning that a newer version of the package is out. */
+let warnedOfNewer = false;
+
+/**
+ * One line among the program's own warnings, the first time a client of this process learns that a newer
+ * version is out: `(node:…) [ZIMMERSTACK_NEWER_VERSION] Warning: …`, which Node's
+ * `--disable-warning=ZIMMERSTACK_NEWER_VERSION` silences. Not under a test runner (a suite's output is not
+ * the place for it) and not where the runtime has no process to warn. A notice never breaks a request.
+ */
+function warnOfNewerOnce(message: string): void {
+  if (warnedOfNewer || underTestRunner()) return;
+  if (typeof process === "undefined" || typeof process.emitWarning !== "function") return;
+  warnedOfNewer = true;
+  try {
+    process.emitWarning(message, { code: "ZIMMERSTACK_NEWER_VERSION" });
+  } catch {
+    /* a notice never breaks a request */
+  }
+}
+
+/** True while one of the package's own programs is making its client: see `sayingNewerItself`. */
+let saysNewerItself = false;
+
+/**
+ * For the package's own programs (the doctor, the MCP server), which tell of a newer version in their own
+ * words. A client made inside `make` still learns of it and still tells `onEvent`; it does not also warn
+ * the process, so the news is said once. Not exported from the package: src/index.ts names what is.
+ */
+export function sayingNewerItself<T>(make: () => T): T {
+  const before = saysNewerItself;
+  saysNewerItself = true;
+  try {
+    return make();
+  } finally {
+    saysNewerItself = before;
+  }
 }
 
 function resolveBase(baseUrl: string | undefined): string {
@@ -486,6 +536,10 @@ class Core {
   soleSandboxId: number | undefined;
   /** What the key's own checksum says is wrong with it, when something is (never the key). */
   readonly keyHint: string | undefined;
+  /** The newest version of this package an answer has named, once one named a version above the one running. */
+  newerVersion: string | null = null;
+  /** False for a client of the package's own programs, which say it themselves. */
+  readonly #warnsOfNewer = !saysNewerItself;
 
   constructor(options: ZimmerStackOptions) {
     const g = globalThis as { window?: { document?: unknown }; navigator?: { product?: string } };
@@ -674,6 +728,22 @@ class Core {
     }
   }
 
+  /**
+   * Any answer, a refusal too, may name the newest version of this package (X-ZS-Client-Latest). The highest
+   * one named is kept; the first time one is above the version running, `onEvent` is told and the process is
+   * warned, once. Nothing is refused for it, here or by the API: the version running keeps working.
+   */
+  #noteNewer(res: Response): void {
+    const named = newerThan(this.newerVersion ?? SDK_VERSION, res.headers.get("x-zs-client-latest"));
+    if (!named) return;
+    const first = this.newerVersion === null;
+    this.newerVersion = named;
+    if (!first) return;
+    const message = `${newerVersionLine(SDK_VERSION, named)} Update when it suits you: npm install @zimmerstack/connect@latest`;
+    this.#emit({ type: "newer-version", current: SDK_VERSION, latest: named, message });
+    if (this.#warnsOfNewer) warnOfNewerOnce(message);
+  }
+
   /** A refusal names its budget and its wait: later calls of the same kind do not go out to earn the same 429. */
   #noteRefusal(wire: Wire, scope: string | undefined, retryAfterSeconds: number | undefined): void {
     if (!scope || !retryAfterSeconds || NEVER_HELD_BACK.has(scope)) return;
@@ -724,6 +794,7 @@ class Core {
       release();
       this.#notePace(res, wire);
       this.#emit({ type: "response", operation: wire.operation, status: res.status, attempt, ms: Date.now() - started });
+      this.#noteNewer(res);
 
       if (res.ok) return json && typeof json === "object" ? json.data : undefined;
 
@@ -838,6 +909,15 @@ export class ZimmerStack {
     }
   }
 
+  /**
+   * The newest version of this package, once an answer of the API has named one above the version running;
+   * null until then. For a health page or a startup log, never a reason to stop: every version of v1 keeps
+   * working. `onEvent` is told the same once ("newer-version"), and the process gets one warning.
+   */
+  get newerVersion(): string | null {
+    return this.#core.newerVersion;
+  }
+
   /** Never prints the key. */
   toJSON(): { mode: string; propertyId: number | undefined } {
     return { mode: this.mode, propertyId: this.propertyId };
@@ -877,7 +957,8 @@ export class ZimmerStack {
     // Adding a hotel and removing one name no hotel in the header: the one to add does not exist yet, and the
     // one to remove is in the path. Listing them sends the header only when this client was made for one hotel.
     // A company webhook endpoint belongs to the partner, not to a hotel: those routes read no hotel either.
-    // So are your links, your bills and your support tickets; and a hotel's keys name their hotel in the path.
+    // So are your links, your bills and your support tickets; and a hotel's keys and its OTA connections
+    // (the mapping, a disconnect, the channel console) name their hotel in the path.
     const aboutTheList =
       operation === "POST /properties" || template.startsWith("/properties/") || COMPANY_ROUTES.some((prefix) => template === prefix || template.startsWith(prefix + "/"));
     const hotel = aboutTheList ? undefined : (this.propertyId ?? (operation === "GET /properties" ? undefined : this.#core.soleSandboxId));
@@ -956,7 +1037,8 @@ export class ZimmerStack {
      * "Also add and remove hotels" when you make the key in the partner portal. A hotel's own key is refused.
      *
      * The answer's `id` is the hotel: act on it with `zs.forProperty(id)`. Its owner gets the sign-in details
-     * by email; they are never sent to you. `billing.state` says whether it is on your invoice yet, and
+     * by email, unless you turned that email off in the partner portal's Settings (then you hand them over from
+     * the portal); they are never sent to your software. `billing.state` says whether it is on your invoice yet, and
      * `channelManager` turns true with your first `roomTypes.save` or `catalog.upsertRoomTypes` for it.
      *
      * With a test key (zsk_test_) the same call makes a sandbox instead: a practice hotel no booking site
@@ -1009,11 +1091,12 @@ export class ZimmerStack {
     /**
      * Remove a hotel YOU ADDED, for good. A company key with the scope properties:write.
      *
-     * One call does what ZimmerStack does when a hotel's service ends, in this order: its booking sites
-     * are disconnected, its rate plans are removed from the channel manager, then its room types, then the
-     * hotel is closed (its owner can no longer sign in, and no key reaches it). It comes off your invoice
-     * from the next 1st; the month already billed is not refunded. Bookings already made stay with the
-     * booking sites and the hotel.
+     * One call takes that one hotel off ZimmerStack, in this order: its booking sites are disconnected, its
+     * rate plans are removed from the channel manager, then its room types, then the hotel is removed from its
+     * client's account and no key reaches it. It comes off your invoice from the next 1st; the month already
+     * billed is not refunded. Bookings already made stay with the booking sites and the hotel. Its client is
+     * never touched: the client's account, its sign-ins and its other hotels stay, even when this was its last
+     * hotel (`organisation.liveHotels` in the answer). Closing a client is `zs.organisations.close`.
      *
      * THERE IS NO UNDO. Call it when a person chose to remove that hotel; never from a loop, a timer or a
      * sync job. `confirm` is the hotel's exact name, as `zs.properties.list()` prints it, so a wrong id never
@@ -1033,6 +1116,42 @@ export class ZimmerStack {
     delete: (propertyId: number, options: { confirm: string; signal?: AbortSignal }): Promise<PropertyRemoved> => this.#removeProperty(propertyId, options),
     /** The same as `delete`, under the word the partner portal uses ("Remove hotel"). */
     remove: (propertyId: number, options: { confirm: string; signal?: AbortSignal }): Promise<PropertyRemoved> => this.#removeProperty(propertyId, options),
+  };
+
+  /**
+   * Your clients: the accounts your company added and pays for (a company key with properties:write).
+   * `list` names each one's id, which `zs.properties.create({ organisationId, ... })` takes to add that client's
+   * next hotel instead of making a new client. `close` closes a client once none of its hotels is left.
+   */
+  readonly organisations = {
+    /**
+     * The clients you added and pay for, and those you closed yourself: id, name, status (ACTIVE or CLOSED),
+     * liveHotels, and whether each may be closed (`closable`) or re-opened by adding a hotel (`reopenable`).
+     * A test key's sandboxes are never clients: with a test key the list is empty.
+     */
+    list: (options: { signal?: AbortSignal } = {}): Promise<Organisations> => this.request("GET /organisations", { ...options }),
+    /**
+     * Close a client YOU ADDED, once none of its hotels is left. THERE IS NO UNDO from here: the subscription
+     * you pay for is cancelled and nobody signs in to the client's account any more. Nothing is deleted, and
+     * adding a hotel to it later (`zs.properties.create({ organisationId, ... })`) re-opens it. `confirm` is the
+     * client's exact name, as `zs.organisations.list()` prints it. Refused with ORGANISATION_HAS_HOTELS while it
+     * still has a hotel.
+     *
+     * @example
+     * const { organisations } = await zs.organisations.list();
+     * const empty = organisations.find((o) => o.closable);
+     * if (empty) await zs.organisations.close(empty.id, { confirm: empty.name });
+     */
+    close: (organisationId: number, options: { confirm: string; signal?: AbortSignal }): Promise<OrganisationClosed> => {
+      if (!Number.isInteger(organisationId) || organisationId <= 0) {
+        throw new ZimmerStackUsageError("zs.organisations.close needs the client's numeric id (zs.organisations.list() names them)");
+      }
+      const confirm = typeof options?.confirm === "string" ? options.confirm.trim() : "";
+      if (!confirm) {
+        throw new ZimmerStackUsageError("zs.organisations.close needs { confirm: <the client's exact name> }, as zs.organisations.list() prints it. Closing a client is asked for by name.");
+      }
+      return this.request("POST /organisations/{organisationId}/close", { path: { organisationId }, body: { confirm }, signal: options.signal });
+    },
   };
 
   async #removeProperty(propertyId: number, options: { confirm: string; signal?: AbortSignal }): Promise<PropertyRemoved> {
@@ -1237,7 +1356,8 @@ export class ZimmerStack {
      * the answer's `url` once that step is done. On ZimmerStack's hosted page the hotel's own person types
      * the hotel's id at the booking site (MakeMyTrip also its access token), confirms every room and rate
      * match and presses Start selling. The call takes no booking-site detail and no match. You hear
-     * `channel.connect.completed`, or `channel.connect.expired` if the link ran out.
+     * `channel.connect.completed`, or `channel.connect.expired` if the link ran out, and `channel.connect.stuck` at
+     * once if the page stops on something the hotel's person cannot get past (finish from your side).
      *
      * THE `url` IS SHOWN ONCE: it is in this answer only, and null on a replay of the same request
      * (`shownOnce(answer)` returns it or says what to do). `hotelStep` is what the hotel does at the booking
@@ -1255,6 +1375,95 @@ export class ZimmerStack {
     get: (linkId: string, options?: ReadOptions): Promise<ConnectLink> => this.request("GET /connect-links/{linkId}", { path: { linkId }, ...options }),
     /** Withdraw a link. A page that is open stops at its next step. */
     revoke: (linkId: string, options?: WriteOptions): Promise<ConnectLink> => this.request("POST /connect-links/{linkId}/revoke", { path: { linkId }, ...options }),
+  };
+
+  /* ── a hotel's OTA connections: re-map, disconnect, the channel console (company key, scope channels:connect) ── */
+
+  readonly connections = {
+    /**
+     * One OTA connection's mapping: which of the hotel's rate plans feeds each room and rate of the booking
+     * site. The answer has one line for each rate of each room (one per number of guests where the booking
+     * site prices so): its `lineId`, what is matched to it now (`ratePlanId`, or null), a suggestion for a
+     * line with no match (`suggestedRatePlanId`, never saved until you send it), and `blocked` when the line
+     * cannot be matched. `ratePlans` lists the hotel's rate plans a line can take, and `confirmWord` is the
+     * word `disconnect` asks for. The booking site is asked each time, so it takes a few seconds.
+     *
+     * A company key with the scope channels:connect, and a LIVE key only: a sandbox has no real OTA, so a
+     * test key is refused (LIVE_KEY_REQUIRED). The hotel is `propertyId`; `forProperty` is not read.
+     * `channelId` is the connection, as `zs.forProperty(propertyId).channels.list()` gives it.
+     *
+     * @example
+     * const { channels } = await zs.forProperty(61).channels.list();
+     * const mapping = await zs.connections.mapping(61, channels[0]!.channelId);
+     * for (const line of mapping.lines) console.log(line.otaRoom.name, line.otaRate.name, line.occupancy, line.ratePlanId ?? line.blocked ?? "not matched");
+     */
+    mapping: (propertyId: number, channelId: string, options?: ReadOptions): Promise<ChannelMapping> =>
+      this.request("GET /properties/{propertyId}/channels/{channelId}/mapping", { path: { propertyId, channelId }, ...options }),
+    /**
+     * Save one OTA connection's mapping. `lines` is the WHOLE matching: every line you want matched, each
+     * with its `ratePlanId`. A line that can be matched and is left out, or sent with `ratePlanId: null`, is
+     * unmatched by the save; a blocked line is never changed. Read `mapping()` again before each save: a
+     * `lineId` follows what the booking site lists now. Where `usesPrimary` is true, one line of each rate
+     * carries its availability and stay rules: send `primary: true` on that one, or leave `primary` out on
+     * every line of the rate to take the default. Where `mapEveryLine` is true every line that can be
+     * matched must be. One room of the booking site takes rate plans of ONE of your room types.
+     *
+     * A matching that breaks a rule throws a ZimmerStackError with code VALIDATION and nothing is changed;
+     * `details.problems` names each line. A save that holds what the connection already has answers
+     * `changed: false` and sends nothing. A new matching sends no price by itself: after a save with
+     * `changed: true`, call `zs.forProperty(propertyId).channels.fullSync(channelId)` for that hotel, so the
+     * newly matched rates receive their prices and room counts. Airbnb matches one listing per request:
+     * while `remaining` is above 0, call again with the same lines (first wait a few seconds when `waiting`
+     * is true), and run the full sync when it is 0.
+     *
+     * @example
+     * const mapping = await zs.connections.mapping(61, channelId);
+     * // `chosen`: what a person picked on your screen, by lineId. Every other line keeps its match.
+     * const lines = mapping.lines.filter((line) => !line.blocked).map((line) => ({ lineId: line.lineId, ratePlanId: chosen.get(line.lineId) ?? line.ratePlanId }));
+     * const saved = await zs.connections.saveMapping(61, channelId, lines);
+     * if (saved.changed && saved.remaining === 0) await zs.forProperty(61).channels.fullSync(channelId);
+     */
+    saveMapping: (propertyId: number, channelId: string, lines: ChannelMappingWrite["lines"], options?: WriteOptions): Promise<ChannelMappingSaved> =>
+      this.request("PUT /properties/{propertyId}/channels/{channelId}/mapping", { path: { propertyId, channelId }, body: { lines }, ...options }),
+    /**
+     * Disconnect ONE booking site's connection from a hotel. The connection is paused, then removed from the
+     * channel manager: the booking site stops receiving prices and availability, and its bookings stop
+     * reaching you. It does not close the hotel's listing: what the booking site shows from then on is
+     * managed in its extranet, so the hotel closes or updates it there. To connect it again, make a new
+     * connect link (`zs.connectLinks.create`).
+     *
+     * `confirm` is the booking site's brand word: `confirmWord` of `mapping()` ("Booking.com", "MakeMyTrip").
+     * A wrong word throws a ZimmerStackError with code CONFIRMATION_MISMATCH and the right word in
+     * `details.expected`; nothing is changed. Make it a deliberate button a person presses, with the booking
+     * site's name on it: never automatic, never from a loop, a timer or a clean-up script. Airbnb unlinks its
+     * listings one per request first: while `done` is false, call again (first wait a few seconds when
+     * `waiting` is true).
+     *
+     * @example
+     * const { channelName, confirmWord } = await zs.connections.mapping(61, channelId);
+     * const typed = await askThePerson(`Type ${confirmWord} to disconnect ${channelName} from this hotel`);
+     * const result = await zs.connections.disconnect(61, channelId, typed);
+     * if (result.done) console.log(channelName, "is disconnected. Close or update the listing in its extranet.");
+     */
+    disconnect: (propertyId: number, channelId: string, confirm: string, options?: WriteOptions): Promise<ChannelDisconnected> =>
+      this.request("POST /properties/{propertyId}/channels/{channelId}/disconnect", { path: { propertyId, channelId }, body: { confirm }, ...options }),
+    /**
+     * Open the channel console for ONE hotel: every connection, its settings, its mapping and its messages,
+     * as the partner portal's Channel console shows it. A person of your team opens the answer's `url` in a
+     * browser or an iframe. The request has no body.
+     *
+     * THE `url` WORKS ONCE, for the time `expiresInSeconds` says (15 minutes), and is in this answer only. It
+     * is null on a replay of the same request (the same `idempotencyKey`, or the client's own retry after a
+     * lost answer): call again for each session. Never store it, never log it and never pass it on to anyone
+     * outside your team: whoever opens it acts on the hotel's connections. Each session is on the hotel's
+     * activity log with your key's name.
+     *
+     * @example
+     * const session = await zs.connections.openConsole(61);
+     * if (session.url) return Response.redirect(session.url); // straight to the browser of the person who asked
+     */
+    openConsole: (propertyId: number, options?: WriteOptions): Promise<ChannelConsole> =>
+      this.request("POST /properties/{propertyId}/channel-console", { path: { propertyId }, ...options }),
   };
 
   /* ── going live: is this hotel ready for your software to be its source of truth ── */
@@ -1634,6 +1843,34 @@ export class ZimmerStack {
       previewOnly("POST /availability/reopen", (await this.request("POST /availability/reopen", { body: { ...body, dryRun: true }, ...options })) as ClosePreview),
   };
 
+  readonly ariChanges = {
+    /**
+     * Which room counts, prices and stay rules changed since an instant: the safety net behind the
+     * `ari.*.changed` webhooks, in their own shape, for when your server missed some. Read the nights it names
+     * back with `availability.get`, `rates.get` and `restrictions.get`, and keep `until` as your next `since`.
+     * `complete: false` means `since` is before the watch began on this hotel: read the whole year once. Scope ari:read.
+     *
+     * @example
+     * const changes = await zs.forProperty(61).ariChanges.get({ since: lastUntil });
+     * if (changes.rates) await refreshRates(changes.rates.from, changes.rates.to);
+     */
+    get: (query: { since: string }, options?: ReadOptions) => this.request("GET /ari/changes", { query, ...options }),
+  };
+
+  readonly content = {
+    /**
+     * The hotel's content for your booking pages: its description, address, location, photos, amenities and house
+     * rules (from its published ZimmerStack website when it has one, `source: "WEBSITE"`, else from its record), each
+     * room type's description, bed, size, photos and amenities, and each rate plan's meal plan and cancellation rules.
+     * `version` changes only when something here changed; the `content.updated` webhook names the new one. Scope ari:read.
+     *
+     * @example
+     * const content = await zs.forProperty(61).content.get();
+     * if (content.version !== stored.version) await savePages(content);
+     */
+    get: (options?: ReadOptions) => this.request("GET /content", { ...options }),
+  };
+
   readonly rates = {
     /** Nightly prices per rate plan, before any channel's modifier: `rate` (a decimal string in major units, with `currency` and `decimals`) beside `rateMinor` (hundredths of the major unit, in every currency). */
     get: (range?: { from?: string; to?: string }, options?: ReadOptions) => this.request("GET /rates", { query: range, ...options }),
@@ -1801,6 +2038,26 @@ export class ZimmerStack {
     get: (bookingId: number, options?: ReadOptions) => this.request("GET /bookings/{bookingId}", { path: { bookingId }, ...options }),
     /** Cancel a booking this integration created; its nights open again on the channels. */
     cancel: (bookingId: number, body: BookingCancel = {}, options?: WriteOptions) => this.request("POST /bookings/{bookingId}/cancel", { path: { bookingId }, body, ...options }),
+    /**
+     * Change a booking you made: its dates, rooms, party, guest or price, all at once. Send its NEW STATE: every room it
+     * should have now (a room with its `bookingRoomId` is changed, one without is added, a room left out is
+     * cancelled). `expectedVersion` is the `version` you last read: if the hotel changed the booking since, this throws
+     * 409 `BOOKING_CHANGED` with the booking as it is now in `details.booking`, and nothing is changed. Scope bookings:write.
+     *
+     * @example
+     * const booking = await zs.bookings.get(48213);
+     * await zs.bookings.modify(48213, { ...newStay, expectedVersion: booking.version });
+     */
+    modify: (bookingId: number, body: BookingModify, options?: WriteOptions): Promise<Booking> => this.request("POST /bookings/{bookingId}/modify", { path: { bookingId }, body, ...options }),
+    /**
+     * Record money you took after the booking: a deposit or the balance, at most its `balanceDue`. Never a refund.
+     * `reference` is your gateway's id: the same reference again on this booking is the same payment (written once).
+     * Scope bookings:payments.
+     *
+     * @example
+     * await zs.bookings.pay(booking.bookingId, { amount: "2000.00", method: "ONLINE", reference: "pay_Q8xY2bL0" });
+     */
+    pay: (bookingId: number, body: BookingLaterPayment, options?: WriteOptions): Promise<Booking> => this.request("POST /bookings/{bookingId}/payments", { path: { bookingId }, body, ...options }),
   };
 
   /* ── bookings the OTAs sent ── */
