@@ -163,14 +163,17 @@ calls ZimmerStack.
 | See what a change would do before I send it | `zs.rates.dryRun(updates)` · `zs.availability.dryRun(updates)` · `zs.restrictions.dryRun(updates)` |
 | Read what a change did not do | `noticesOf(accepted)` |
 | Find out why a night is not selling as I sent it | `zs.explain.night({ roomTypeId, date })` |
+| Make a hotel's new dates open closed, or open for sale | `zs.newDates.get()` · `zs.newDates.set(true)` |
 | List a hotel's room types and rate plans | `zs.roomTypes.list()` · `zs.ratePlans.list()` |
 | Create or change a room type or a rate plan | `zs.roomTypes.save(roomType)` · `zs.ratePlans.save(ratePlan)` |
 | Delete a room type or a rate plan | `zs.roomTypes.delete(idOrRef)` · `zs.ratePlans.delete(idOrRef)` |
 | Set a price modifier on one booking site | `zs.channels.setModifier(channelId, steps)` |
+| Show one booking site fewer rooms than are free (a room limit) | `zs.channels.limits(channelId)` · `zs.channels.setLimits(channelId, limits)` |
 | Send one OTA everything again when it shows a wrong number (a full sync) | `zs.channels.fullSync(channelId)` · `zs.channels.fullSyncAll()` |
 | Read the bookings the booking sites sent | `zs.channelBookings.list()`, or a webhook |
 | Read every booking and channel event, in order, from where I stopped | `zs.events.all({ after })` |
 | Read the bookings made on the hotel's own website | `zs.directBookings.list()` |
+| Say that a guest did not arrive (a no-show, from 1.3.0) | `zs.channelBookings.noShow(bookingId)` · `zs.directBookings.noShow(bookingId)` |
 | Pretend a booking came in (practice hotel only) | `zs.sandbox.bookings.create(booking)` |
 | Pretend a no-show, or a channel problem (practice hotel only) | `zs.sandbox.bookings.noShow(bookingId)` · `zs.sandbox.syncEvents.create(body)` |
 | Make the practice hotel's booking site refuse a price, or go down | `zs.sandbox.faults.set(body)` · `zs.sandbox.faults.clear()` |
@@ -183,9 +186,11 @@ calls ZimmerStack.
 | Work with many hotels on one key | `zs.forProperty(propertyId)` |
 | Add a hotel | `zs.properties.create(hotel)` |
 | Change a hotel | `zs.properties.update(propertyId, changes)` |
-| Remove a hotel I added | `zs.properties.delete(propertyId, { confirm })` |
+| Remove a hotel I added (its client goes with its last hotel) | `zs.properties.delete(propertyId, { confirm })` |
+| List my clients, or remove one that was left with no hotel | `zs.organisations.list()` · `zs.organisations.close(organisationId, { confirm })` |
 | Let a hotel connect a booking site itself | `zs.connectLinks.create({ propertyId, channel })` |
 | Re-map or disconnect one OTA of a hotel, or open its channel console | `zs.connections.mapping(propertyId, channelId)` · `zs.connections.saveMapping(propertyId, channelId, lines)` · `zs.connections.disconnect(propertyId, channelId, confirm)` · `zs.connections.openConsole(propertyId)` |
+| Read or change how far ahead an Airbnb listing can be booked, and its other stay rules | `zs.connections.listingStayRules(propertyId, channelId, listingId)` · `zs.connections.saveListingStayRules(propertyId, channelId, listingId, changes)` |
 | Check that a hotel is ready, and make my software its source of truth | `zs.readiness.get()` · `zs.readiness.goLive()` |
 | Make, replace and revoke the keys I made on a hotel | `zs.hotelKeys.create(propertyId, body)` · `zs.hotelKeys.rotate(propertyId, keyId)` · `zs.hotelKeys.revoke(propertyId, keyId, { reason })` |
 | Read my bills and how many hotels I may still add | `zs.billing.get()` · `zs.billing.invoices()` · `zs.billing.nextInvoice()` |
@@ -422,9 +427,9 @@ were away for longer, pass `onGap` to hear of it, then read each booking's lates
 `zs.channelBookings.all({ since })` and `zs.directBookings.all({ since })`. A booking also carries a
 `version` (1, 2, 3 and so on): a higher version is a later state, whatever order things arrived in.
 
-Besides bookings, your address can receive five more kinds of message, each only when it lists the
-type. Narrow them with `isSyncEvent`, `isDriftEvent`, `isConnectEvent`, `isIncidentEvent` and
-`isSupportTicketEvent`:
+Besides bookings, your address can receive seven more kinds of message, each only when it lists the
+type. Narrow them with `isSyncEvent`, `isDriftEvent`, `isConnectEvent`, `isIncidentEvent`,
+`isSupportTicketEvent`, `isPropertyEvent` and `isPropertyDataEvent`:
 
 - `channel.sync.alert` and `channel.sync.recovered`: a problem with a booking site began (a refused
   value, a disconnect, prices or room counts that stopped going out) and ended.
@@ -437,15 +442,23 @@ type. Narrow them with `isSyncEvent`, `isDriftEvent`, `isConnectEvent`, `isIncid
 - `platform.incident.opened`, `.updated` and `.resolved`: ZimmerStack recorded a problem on its own
   side that touches your hotels, and later ended it.
 - `support.ticket.replied` and `support.ticket.closed`: ZimmerStack answered your support ticket.
+- `property.added` and `property.removed`: a hotel came into your company key's reach, or left it.
+- `property.data.erased` (from 1.3.0): the data of a hotel you had added is erased. It is sent for a hotel
+  that ran on our channel manager alone and that you still had when its service ended. It comes long after
+  `property.removed`, and `event.data.property.dataState` names the deletion record.
 
-The last two kinds are about your account, not one hotel. They have **no `event.property`** and no
-`sequence`, and they are not in the event log. Check `isIncidentEvent` and `isSupportTicketEvent` before
-any code that reads `event.property`.
+The last four kinds are about your account, not one hotel. They have **no `event.property`** and no
+`sequence`, and they are not in the event log. Check `isIncidentEvent`, `isSupportTicketEvent`,
+`isPropertyEvent` and `isPropertyDataEvent` before any code that reads `event.property`.
 
 **A guest's phone and email.** A webhook carries them only while your address has guest contact
 switched on. A read by API returns them until 30 days after checkout; after that they are `null` and
 `guest.contactWithheld` says `"retention"`. Every read that returned contact is logged, and the hotel's
 owner can see the list. Copy what you need when the booking arrives.
+
+**A guest whose details the hotel removed.** Every read of the booking then shows the name "Guest removed",
+no phone and no email, and `guestDetailsRemovedAt`. The stay and the money stay as they were. No webhook is
+sent for it. Remove the guest from your own copy when you see it.
 
 **Your webhook addresses, from code** (from 0.9.0). A company key with the permission `webhooks:manage`
 (tick **Also manage webhooks** when you make the key) creates and looks after them without the portal:
@@ -477,6 +490,11 @@ that room). `finance.taxIncludedInAmount` says whether the tax is inside `amount
 where the OTA sent nothing, and on bookings from before that day. A booking made on MakeMyTrip now has
 `channel.otaName` `"MakeMyTrip"`, where it said `"Goibibo"` before: match the two as one OTA. How to
 save each one in a PMS: <https://docs.zimmerstack.com/guides/webhooks#pms-meal-money>
+
+**A total to check** (the API, 28 Dec 2026). `finance.totalToCheck` is `true` on a Booking.com booking made
+before the hotel connected. Booking.com sends only a short summary of it, usually the price before tax, so
+`amounts.total` may be less than the guest pays: have the desk check it on Booking.com, and never add a tax
+yourself. It is `false` on every other booking.
 
 Guide: <https://docs.zimmerstack.com/guides/webhooks>
 
@@ -563,8 +581,8 @@ With a test key (`zsk_test_`) the same two calls make and delete a practice hote
 safely.
 
 ```ts
-// Add a hotel. Its owner gets the sign-in details by email (unless your partner portal's Settings
-// turn that off: then you hand them over from the portal); they are never sent to your software.
+// Add a hotel. You hand its owner the sign-in details from the partner portal (or turn the welcome
+// email on in its Settings, and ZimmerStack emails them); they are never sent to your software.
 const added = await zs.properties.create({
   name: "Ganga Guest House",
   owner: { name: "Meera Joshi", email: "meera@gangaguesthouse.example", phone: "+91 98765 43210" },
@@ -594,18 +612,52 @@ ZimmerStack, not the name of its listing on a booking site.
 // Remove a hotel you added. confirm is the hotel's exact name as it is now, so a wrong id never removes a hotel.
 const gone = await zs.properties.delete(added.id, { confirm: changed.name });
 gone.channelManager.state; // "REMOVED", or "RETRYING" while one step is still finishing
+gone.dataState?.heldUntil; // "2027-01-13": the last day the hotel's data is held. Then it is erased
 ```
 
 One call does it all, in this order: the hotel's booking sites are disconnected, its rate plans and
-then its room types are removed from the channel manager, and the hotel is closed. It comes off your
+then its room types are removed from the channel manager, and the hotel is removed. It comes off your
 invoice from the next 1st. **There is no undo.** Call it only when a person chose to remove that
 hotel, never from a loop or a clean-up script. Move the hotel's booking sites to its next channel
 manager first, so it keeps selling.
+
+**A client goes with its last hotel.** A client is the account of one owner: its hotels, and the
+sign-ins of the owner and the staff. When you remove a client's last hotel, the client is removed in
+the same call. Its subscription with you is cancelled, its apps close and its sign-ins stop. You make
+no second call. So tell the person before the call when the hotel is its client's last one
+(`liveHotels` is 1 on `zs.organisations.list()`), and read what happened in the answer:
+
+```ts
+const client = gone.organisation; // the client the hotel belonged to, as it is now
+if (client?.closed) {
+  // It was the client's last hotel, and the client went with it. In the API's names, removed reads closed.
+  client.dataState?.heldUntil; // the last day the client's data is held. Then it is erased
+} else if (client?.liveHotels === 0) {
+  // The client stays. Its row in zs.organisations.list() says what to do: with closable true a person may
+  // remove it with zs.organisations.close(id, { confirm: name }); with closable false something else runs on
+  // its account, and ZimmerStack closes it for you: write to support.
+}
+```
+
+A client you removed is no longer on `zs.organisations.list()`. A `delete` sent again changes nothing,
+so it never removes a client. `zs.organisations.close` is only for a client that was left open with no
+hotel. Most clients never need it. A `close` that is refused says why in the error's `details.reason`.
+
+**The same owner again.** Until a removed client's data is erased, `zs.properties.create` with the same
+owner's email brings the same client back. `organisationId` in the answer is the id the client had, its
+owner and staff sign in again, and its erase is called off. Only the client comes back: the hotels you
+removed stay removed, their data is still erased on their own days, and the hotel you add is a new one.
+If that call is refused with `PROPERTY_BUSY` and a message that says the client's data is being erased,
+call again after `retryAfterSeconds`: the hotel is then added as a new client.
 
 A removal takes a little while, because the booking sites are disconnected one after another. The
 package waits up to a minute and a half for these two calls. If no answer arrives at all (a network
 error), you can safely call `delete` again: a hotel that is already gone answers `replay: true`, and
 one that is still being removed answers `PROPERTY_BUSY` (wait, then ask again).
+
+The day in `dataState` can move, so read it when you show it: the same call sent again answers it.
+Downloading the hotel's data, erasing it sooner and asking for more time are done by a person, in the
+partner portal. What we keep and for how long: <https://docs.zimmerstack.com/guides/data>
 
 Guide: <https://docs.zimmerstack.com/guides/add-and-remove-hotels>
 
@@ -642,8 +694,8 @@ something the person cannot get past, you receive `channel.connect.stuck` at onc
 booking site's details or a match. A link is made with a **live** key only: a practice hotel has no
 booking site to connect. Permission: `channels:connect`.
 
-**Readiness and go-live.** A hotel you add is yours from the first day. A hotel that let you in with
-your vendor code is not, until it goes live.
+**Readiness and go-live.** A hotel you add is yours from the first day. A hotel that joined you through
+ZimmerStack is not, until it goes live.
 
 ```ts
 const hotel = zs.forProperty(61);
@@ -717,6 +769,28 @@ if (saved.changed && saved.remaining === 0) await hotel.channels.fullSync(channe
 - Airbnb matches one listing per request. While `remaining` is above 0, call `saveMapping` again with the
   same lines; wait a few seconds first when `waiting` is true.
 
+**An Airbnb listing's stay rules** are what the listing holds on Airbnb itself: the notice a booking
+needs, how many days ahead a guest may book (the booking window), the days kept free between two stays
+and the longest stay.
+
+```ts
+const listingId = mapping.lines.find((line) => line.ratePlanId !== null)!.otaRoom.code; // the listing's id on Airbnb
+const { stayRules, choices } = await zs.connections.listingStayRules(61, channelId, listingId);
+
+// A person picked 180 days on your screen, from choices.daysAhead.
+const saved = await zs.connections.saveListingStayRules(61, channelId, listingId, {
+  daysAhead: { from: stayRules.daysAhead, to: 180 },
+});
+```
+
+- Send only the fields you change, each with `from` (what the read gave) and `to` (one of `choices`).
+- The booking window takes 365 days at most. `daysAhead: -1` means no limit: Airbnb then sells up to
+  24 months ahead. You can read it, and a save that sends it throws `VALIDATION`.
+- If a value changed on Airbnb after you read it, the save throws `LISTING_CHANGED` and sends nothing.
+  `details.stayRules` is what the listing holds now: show it, then save again.
+- While `mayChange` is false the listing can be read and not changed through ZimmerStack.
+- It sends no rate and no availability, so no full sync follows it.
+
 **Disconnect one OTA.** This removes one booking site's connection from the hotel: the booking site stops
 receiving rates and availability, and its bookings stop reaching you.
 
@@ -746,8 +820,8 @@ if (session.url) return Response.redirect(session.url); // straight to the brows
 - Never store it, never log it and never send it to anyone outside your team. Whoever opens it acts on
   the hotel's connections.
 
-A saved mapping, a disconnect and each console session are written on the hotel's activity log, which
-the hotel's owner reads, with your key's name.
+A saved mapping, a listing's saved stay rules, a disconnect and each console session are written on the
+hotel's activity log, which the hotel's owner reads, with your key's name.
 
 ## Your bills, support and status
 
@@ -788,7 +862,7 @@ The booking looks like a booking site's booking. `channel.otaName` is `"Website"
 `amounts.paid` is what the guest paid online.
 
 `direct.booking.modified` (from 0.6.0) tells you about a **no-show**: the hotel recorded that the guest did
-not arrive, or undid that. A no-show is not a cancellation. `status` stays `CONFIRMED` and the payment is
+not arrive, in ZimmerStack or through your own call ([Mark a no-show](#mark-a-no-show)), or undid that. A no-show is not a cancellation. `status` stays `CONFIRMED` and the payment is
 untouched, so refund nothing. Read `stayStatus`:
 
 - `NOSHOW`: the nights are on sale again on every booking site. Free the room in your own calendar.
@@ -835,6 +909,53 @@ that booking. The nights come back and no money moves. To try a no-show, call
 `direct.booking.modified`, and `{ undo: true }` takes it back.
 
 Guide: <https://docs.zimmerstack.com/guides/website-bookings>
+
+## Mark a no-show
+
+From 1.3.0 your software can say that a guest did not arrive. There is one call for a booking site's
+booking and one for a booking from the hotel's own website. Both work from the arrival day, on the hotel's
+own clock, while the booking is still `UPCOMING`. The key needs `ari:write` and the read permission of
+that kind of booking (`channel-bookings:read` or `direct-bookings:read`). There is no new permission.
+
+```ts
+const { noShow, replay } = await zs.channelBookings.noShow(bookingId, { reason: "No arrival, phone unanswered" });
+if (noShow.outcome === "CLOSED") freeTheRoomInMyCalendar(bookingId); // the nights are on sale again
+// "REPORTED": Booking.com was told. Keep the room until channel.booking.cancelled arrives.
+
+await zs.directBookings.noShow(bookingId, { reason: "No arrival" }); // a website booking
+```
+
+What the first call does depends on the stay, by the same rules the hotel's own screens follow:
+
+- **Booking.com, inside 48 hours of the start of the arrival day.** Booking.com is told, with its fee
+  waived, so it bills no commission on a guest who never came. `noShow.outcome` is `REPORTED`. The booking
+  stays `UPCOMING` and its nights stay taken until Booking.com's own cancellation reaches you as
+  `channel.booking.cancelled`, usually within minutes. If the guest paid the booking in full, the default
+  keeps the payment and tells Booking.com nothing. Send `waiveFees: true` to report it instead.
+- **Booking.com after the 48 hours, and every other booking site.** No report can be sent, so the
+  no-show is saved in ZimmerStack. `noShow.outcome` is `CLOSED`, `stayStatus` is `NOSHOW` and the nights
+  are on sale again. `noShow.how` says why (`WINDOW_MISSED`, `NO_REPORT`, `FEE_KEPT`).
+
+A website booking's no-show is not a cancellation: `status` stays `CONFIRMED`, the guest's payment is
+untouched, the nights go back on sale and your address receives `direct.booking.modified`.
+
+**A no-show that is `CLOSED` gives the nights back by itself.** If you send your own room counts, mark the
+no-show first and send your count after it. Do not add the room a second time.
+
+A call sent again for a booking that is already a no-show answers `replay: true` and changes nothing.
+The API answers `NO_SHOW_NOT_AVAILABLE` when the booking stands and a no-show cannot be saved for it now.
+`error.details.reason` says why: `TOO_EARLY` before the arrival day, `IN_PMS` for a booking site's booking
+at a hotel that runs the ZimmerStack PMS (its front desk marks it), and `REFUSED_BY_BOOKING_SITE` when
+Booking.com refused the report. The API keeps a refusal for seven days under its idempotency key, so
+after `TOO_EARLY` make a new call on the arrival day; the package gives every new call a new key.
+A booking that is checked in, checked out or cancelled answers `BOOKING_NOT_MODIFIABLE`. Undoing a
+no-show is done by the hotel, in ZimmerStack.
+
+To try it with a test key, create a pretend booking that arrives today with
+`zs.sandbox.bookings.create(…)` and mark it. On the practice hotel no booking site is told: a report is
+answered at once, and the pretend booking site's cancellation reaches your address.
+
+Page: <https://docs.zimmerstack.com/reference/mark-an-ota-no-show>
 
 ## When the API says no
 
@@ -981,6 +1102,8 @@ office address are not held to the address's limit.
 | `property-bookings-day` | — | property (all its keys) | rolling 24 hours | 500 | POST /bookings per property per ROLLING 24 HOURS (not per minute); the owner can raise it per property |
 | `direct-cancels` | `direct-cancels` | key | 60 s sliding | 10 | POST /direct-bookings/{bookingId}/cancel on one key (a replay is not counted) |
 | `property-direct-cancels-day` | — | property (all its keys) | rolling 24 hours | 50 | POST /direct-bookings/{bookingId}/cancel per property per ROLLING 24 HOURS (not per minute) |
+| `no-shows` | `no-shows` | key | 60 s sliding | 10 | POST /channel-bookings/{bookingId}/no-show and POST /direct-bookings/{bookingId}/no-show on one key, together (a replay is not counted) |
+| `property-no-shows-day` | — | property (all its keys) | rolling 24 hours | 100 | POST /channel-bookings/{bookingId}/no-show and POST /direct-bookings/{bookingId}/no-show per property per ROLLING 24 HOURS (not per minute) |
 
 **Budgets over an hour and a day (429 `RATE_LIMITED`). "At least" is the least any property gets; `GET /limits` answers your own.**
 
@@ -1053,6 +1176,9 @@ makes its pretend booking site refuse the next price, so you can watch your soft
 in the partner portal under Developers. A hotel's owner makes one in Admin → Developers → API keys.
 
 Guide: <https://docs.zimmerstack.com/guides/sandbox>
+
+<!-- doors:begin (generated; run `pnpm --dir apps/connect-sdk run generate`) -->
+<!-- doors:end -->
 
 ## For AI coding agents
 

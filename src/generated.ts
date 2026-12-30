@@ -2,7 +2,7 @@
 // Do not edit: change the contract, then run `pnpm --dir apps/connect-sdk run generate`.
 
 /** This package's version, sent as the user agent so ZimmerStack can tell which client a request came from. */
-export const SDK_VERSION = "1.2.0";
+export const SDK_VERSION = "1.3.0";
 /** Where the API lives. The key is sent nowhere else. */
 export const API_ORIGIN = "https://api.zimmerstack.com";
 export const API_PREFIX = "/api/v1/connect-api/v1";
@@ -31,6 +31,8 @@ export const LIMITS = {
   "propertyBookingsPerDay": 500,
   "directCancelsPerMinute": 10,
   "propertyDirectCancelsPerDay": 50,
+  "noShowsPerMinute": 10,
+  "propertyNoShowsPerDay": 100,
   "companyRequestsPerMinute": 1200,
   "maxNightsPerBooking": 90
 } as const;
@@ -99,6 +101,7 @@ export const ERROR_CODES = [
   "PAYLOAD_TOO_LARGE",
   "AUTH_BACKEND_UNAVAILABLE",
   "BOOKING_NOT_MODIFIABLE",
+  "NO_SHOW_NOT_AVAILABLE",
   "SANDBOX_NOT_FOUND",
   "SANDBOX_INCOMPLETE",
   "WRITES_FROZEN",
@@ -122,6 +125,7 @@ export const ERROR_CODES = [
   "ORGANISATION_HAS_HOTELS",
   "ORGANISATION_NOT_CLOSABLE",
   "ORGANISATION_NOT_AVAILABLE",
+  "ORGANISATION_ERASED",
   "PROPERTY_EXISTS",
   "PROPERTY_BUSY",
   "PRICE_UNAVAILABLE",
@@ -129,6 +133,8 @@ export const ERROR_CODES = [
   "CONNECT_LINKS_UNAVAILABLE",
   "CHANNEL_NOT_AVAILABLE",
   "LIVE_KEY_REQUIRED",
+  "LISTING_NOT_FOUND",
+  "LISTING_CHANGED",
   "NOT_READY",
   "KEY_NOT_FOUND",
   "KEY_LIMIT",
@@ -138,7 +144,13 @@ export const ERROR_CODES = [
   "ALLOWED_CIDRS_INVALID",
   "REASON_REQUIRED",
   "SUPPORT_TICKET_NOT_FOUND",
-  "SUPPORT_TICKET_CLOSED"
+  "SUPPORT_TICKET_CLOSED",
+  "HOTEL_CODE_UNKNOWN",
+  "HOTEL_DISCONNECTED",
+  "ROOM_NOT_MATCHED",
+  "PROGRAMME_SUSPENDED",
+  "PROGRAMME_STOPPED",
+  "TEST_HOTEL_NOT_READY"
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -159,7 +171,10 @@ export const SCOPES = [
   "channels:connect",
   "keys:manage",
   "billing:read",
-  "support:write"
+  "support:write",
+  "site:bookings",
+  "site:sync",
+  "search:read"
 ] as const;
 export type Scope = (typeof SCOPES)[number];
 
@@ -321,7 +336,7 @@ export interface Error {
   /** Human-readable, may change; branch on data.code */
   message: string;
   data: {
-    code: "API_KEY_INVALID" | "API_KEY_REVOKED" | "API_KEY_EXPIRED" | "CONNECT_API_NOT_CONFIGURED" | "IP_NOT_ALLOWED" | "SCOPE_MISSING" | "PROPERTY_UNAVAILABLE" | "CHANNEL_MANAGER_DISABLED" | "PMS_NOT_AVAILABLE" | "VALIDATION" | "RANGE_INVALID" | "HORIZON" | "TOO_MANY_UPDATES" | "TOO_MANY_CELLS" | "UNKNOWN_ROOM_TYPE" | "UNKNOWN_RATE_PLAN" | "CURRENCY_MISMATCH" | "RATE_LIMITED" | "NOTHING_ACCEPTED" | "BATCH_NOT_FOUND" | "IDEMPOTENCY_KEY_INVALID" | "IDEMPOTENCY_KEY_REUSED" | "IDEMPOTENCY_IN_FLIGHT" | "STAY_INVALID" | "UNKNOWN_ROOM_TYPE_FOR_PLAN" | "OCCUPANCY_EXCEEDED" | "NO_AVAILABILITY" | "EXTERNAL_REFERENCE_REUSED" | "PAYMENT_NOT_ALLOWED" | "PAYMENT_EXCEEDS_TOTAL" | "TAXES_NOT_CONFIGURED" | "TAXES_INSIDE_RATES" | "BOOKING_NOT_FOUND" | "BOOKING_NOT_CANCELLABLE" | "BOOKING_NOT_PAYABLE" | "BOOKING_CHANGED" | "AMOUNT_OVER_BALANCE" | "PAYMENT_REFUSED" | "MODULE_NOT_ENTITLED" | "SANDBOX_ONLY" | "SANDBOX_KEY_REQUIRED" | "DOOR_KEY_INVALID" | "ROOM_TYPE_NOT_FOUND" | "RATE_PLAN_NOT_FOUND" | "CATALOG_CONFLICT" | "CATALOG_BUSY" | "CHANNEL_MANAGER_ERROR" | "WEBHOOK_ENDPOINT_NOT_FOUND" | "WEBHOOK_DELIVERY_NOT_FOUND" | "WEBHOOK_ENDPOINT_LIMIT" | "WEBHOOK_ENDPOINT_NOT_ACTIVE" | "WEBHOOK_ENDPOINT_SUSPENDED" | "WEBHOOK_PAYLOAD_EXPIRED" | "WEBHOOK_ACCESS_ENDED" | "WEBHOOKS_UNAVAILABLE" | "PROPERTY_REQUIRED" | "PROPERTY_NOT_FOUND" | "ARI_NOT_AUTHORITATIVE" | "ROUTE_NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "AUTH_BACKEND_UNAVAILABLE" | "BOOKING_NOT_MODIFIABLE" | "SANDBOX_NOT_FOUND" | "SANDBOX_INCOMPLETE" | "WRITES_FROZEN" | "WRITES_SUSPENDED" | "SHIELD_UNAVAILABLE" | "CATALOG_LIMIT_REACHED" | "TOO_MANY_NEW_ENTITIES" | "RATE_OUT_OF_BAND" | "CHANNEL_NOT_FOUND" | "CHANNEL_SHARED" | "MODIFIER_OUT_OF_BAND" | "CHANNEL_PAUSED" | "COMPANY_KEY_REQUIRED" | "BILLING_SETUP_REQUIRED" | "OWNER_HAS_ACCOUNT" | "SANDBOX_LIMIT" | "CONFIRMATION_MISMATCH" | "PROPERTY_NOT_REMOVABLE" | "PROPERTY_NOT_CHANGEABLE" | "ORGANISATION_NOT_FOUND" | "ORGANISATION_HAS_HOTELS" | "ORGANISATION_NOT_CLOSABLE" | "ORGANISATION_NOT_AVAILABLE" | "PROPERTY_EXISTS" | "PROPERTY_BUSY" | "PRICE_UNAVAILABLE" | "CONNECT_LINK_NOT_FOUND" | "CONNECT_LINKS_UNAVAILABLE" | "CHANNEL_NOT_AVAILABLE" | "LIVE_KEY_REQUIRED" | "NOT_READY" | "KEY_NOT_FOUND" | "KEY_LIMIT" | "KEY_REVOKED" | "KEY_ALREADY_ROTATING" | "SCOPES_INVALID" | "ALLOWED_CIDRS_INVALID" | "REASON_REQUIRED" | "SUPPORT_TICKET_NOT_FOUND" | "SUPPORT_TICKET_CLOSED";
+    code: "API_KEY_INVALID" | "API_KEY_REVOKED" | "API_KEY_EXPIRED" | "CONNECT_API_NOT_CONFIGURED" | "IP_NOT_ALLOWED" | "SCOPE_MISSING" | "PROPERTY_UNAVAILABLE" | "CHANNEL_MANAGER_DISABLED" | "PMS_NOT_AVAILABLE" | "VALIDATION" | "RANGE_INVALID" | "HORIZON" | "TOO_MANY_UPDATES" | "TOO_MANY_CELLS" | "UNKNOWN_ROOM_TYPE" | "UNKNOWN_RATE_PLAN" | "CURRENCY_MISMATCH" | "RATE_LIMITED" | "NOTHING_ACCEPTED" | "BATCH_NOT_FOUND" | "IDEMPOTENCY_KEY_INVALID" | "IDEMPOTENCY_KEY_REUSED" | "IDEMPOTENCY_IN_FLIGHT" | "STAY_INVALID" | "UNKNOWN_ROOM_TYPE_FOR_PLAN" | "OCCUPANCY_EXCEEDED" | "NO_AVAILABILITY" | "EXTERNAL_REFERENCE_REUSED" | "PAYMENT_NOT_ALLOWED" | "PAYMENT_EXCEEDS_TOTAL" | "TAXES_NOT_CONFIGURED" | "TAXES_INSIDE_RATES" | "BOOKING_NOT_FOUND" | "BOOKING_NOT_CANCELLABLE" | "BOOKING_NOT_PAYABLE" | "BOOKING_CHANGED" | "AMOUNT_OVER_BALANCE" | "PAYMENT_REFUSED" | "MODULE_NOT_ENTITLED" | "SANDBOX_ONLY" | "SANDBOX_KEY_REQUIRED" | "DOOR_KEY_INVALID" | "ROOM_TYPE_NOT_FOUND" | "RATE_PLAN_NOT_FOUND" | "CATALOG_CONFLICT" | "CATALOG_BUSY" | "CHANNEL_MANAGER_ERROR" | "WEBHOOK_ENDPOINT_NOT_FOUND" | "WEBHOOK_DELIVERY_NOT_FOUND" | "WEBHOOK_ENDPOINT_LIMIT" | "WEBHOOK_ENDPOINT_NOT_ACTIVE" | "WEBHOOK_ENDPOINT_SUSPENDED" | "WEBHOOK_PAYLOAD_EXPIRED" | "WEBHOOK_ACCESS_ENDED" | "WEBHOOKS_UNAVAILABLE" | "PROPERTY_REQUIRED" | "PROPERTY_NOT_FOUND" | "ARI_NOT_AUTHORITATIVE" | "ROUTE_NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "AUTH_BACKEND_UNAVAILABLE" | "BOOKING_NOT_MODIFIABLE" | "NO_SHOW_NOT_AVAILABLE" | "SANDBOX_NOT_FOUND" | "SANDBOX_INCOMPLETE" | "WRITES_FROZEN" | "WRITES_SUSPENDED" | "SHIELD_UNAVAILABLE" | "CATALOG_LIMIT_REACHED" | "TOO_MANY_NEW_ENTITIES" | "RATE_OUT_OF_BAND" | "CHANNEL_NOT_FOUND" | "CHANNEL_SHARED" | "MODIFIER_OUT_OF_BAND" | "CHANNEL_PAUSED" | "COMPANY_KEY_REQUIRED" | "BILLING_SETUP_REQUIRED" | "OWNER_HAS_ACCOUNT" | "SANDBOX_LIMIT" | "CONFIRMATION_MISMATCH" | "PROPERTY_NOT_REMOVABLE" | "PROPERTY_NOT_CHANGEABLE" | "ORGANISATION_NOT_FOUND" | "ORGANISATION_HAS_HOTELS" | "ORGANISATION_NOT_CLOSABLE" | "ORGANISATION_NOT_AVAILABLE" | "ORGANISATION_ERASED" | "PROPERTY_EXISTS" | "PROPERTY_BUSY" | "PRICE_UNAVAILABLE" | "CONNECT_LINK_NOT_FOUND" | "CONNECT_LINKS_UNAVAILABLE" | "CHANNEL_NOT_AVAILABLE" | "LIVE_KEY_REQUIRED" | "LISTING_NOT_FOUND" | "LISTING_CHANGED" | "NOT_READY" | "KEY_NOT_FOUND" | "KEY_LIMIT" | "KEY_REVOKED" | "KEY_ALREADY_ROTATING" | "SCOPES_INVALID" | "ALLOWED_CIDRS_INVALID" | "REASON_REQUIRED" | "SUPPORT_TICKET_NOT_FOUND" | "SUPPORT_TICKET_CLOSED" | "HOTEL_CODE_UNKNOWN" | "HOTEL_DISCONNECTED" | "ROOM_NOT_MATCHED" | "PROGRAMME_SUSPENDED" | "PROGRAMME_STOPPED" | "TEST_HOTEL_NOT_READY";
     details?: unknown;
   };
 }
@@ -481,7 +496,7 @@ export interface Catalog {
     name: string;
     /** Most adults one room takes; null = not set */
     maxAdults: number | null;
-    /** Most children one room takes; null = not set */
+    /** Most children one room takes beside its adults; null = not set. A child may also take the place of an adult: a room with maxAdults 3 and maxChildren 0 takes 2 adults and 1 child */
     maxChildren: number | null;
     /** "room" unless the owner chose another kind of unit */
     roomKind: string;
@@ -530,7 +545,7 @@ export interface Properties {
 }
 
 export interface PropertyCreate {
-  /** An existing client of yours, as GET /organisations lists it: the hotel joins that client's account and is billed on the client's subscription you pay for. Leave out owner when you send it. A client you closed yourself is re-opened by this request (its owner and staff can sign in again). Without it, a new client is created for the owner */
+  /** An existing client of yours, as GET /organisations lists it: the hotel joins that client's account and is billed on the client's subscription you pay for. Leave out owner when you send it. The id of a client you removed brings that client back while its data is held (its owner and staff can sign in again), as sending its owner's email does. Without it, a new client is created for the owner, or the client you removed for that owner comes back */
   organisationId?: number;
   /** The hotel's name, as its guests know it */
   name: string;
@@ -641,7 +656,7 @@ export interface PropertyRemoved {
   /** true: it was already removed before this request; the rest of the answer is where it stands now */
   replay: boolean;
   sandbox: boolean;
-  /** No key reaches the hotel any more and it is gone from its client's account. The client's own sign-ins are not touched: closing a client is POST /organisations/{organisationId}/close */
+  /** No key reaches the hotel any more and it is gone from its client's account. Where it was the client's last hotel, the client went with it: organisation says so */
   access: "CLOSED";
   billing: {
     /** ENDED: the hotel is off your invoice (its own lines ended and it no longer counts on the client's) · CANCELLED: removed before 14 Dec 2026, when removing a client's only hotel cancelled the client's subscription · NOT_BILLED: a sandbox, never billed */
@@ -662,36 +677,80 @@ export interface PropertyRemoved {
       property: boolean;
     } | null;
   };
-  /** The client the hotel belonged to. Removing a hotel never closes it: once liveHotels is 0 you may close it with POST /organisations/{id}/close, or add its next hotel with POST /properties and organisationId. null for a sandbox */
+  /** The client the hotel belonged to. A client goes with its last hotel: when this removal leaves it none (liveHotels 0), the client is removed in the same request and closed is true. closed false with liveHotels 0: the client stays, because something else runs on its account (ZimmerStack closes it for you: write to support) or because its removal could not run just now; the answer's message says which, the client is still on GET /organisations, and POST /organisations/{id}/close removes it while its closable is true. While a removed client's data is held, POST /properties with the same owner's email brings the same client back. null for a sandbox */
   organisation?: {
     id: number;
     /** The client's hotels still on ZimmerStack after this removal */
     liveHotels: number;
-    /** The client's account is closed: nobody signs in to it */
+    /** true: the client is removed. Its apps are closed, the sign-ins of its owner and its staff have stopped, the subscription you paid for is cancelled, and it is no longer on GET /organisations */
     closed: boolean;
+    /** Of a client that is removed: what happens to the data of its account: held, then erased. Absent while the client runs, and when there is nothing for you to be told */
+    dataState?: {
+      /** HELD: held, read by no app, and erased when the hold ends · ERASED: erased, for good */
+      status: "HELD" | "ERASED";
+      /** The last day of the hold, YYYY-MM-DD in UTC: the data is erased after it. It can move (erased sooner on request, more time asked for, a last bill still to be made), so read it again before you print it. null once erased, and while no day can be given (a legal hold, which is a dispute or an authority's order, or something that has to be settled first) */
+      heldUntil: string | null;
+      /** ISO 8601 instant the data was erased; null until then */
+      erasedAt: string | null;
+      /** The id of the deletion record, which you open in the partner portal, or ask us for where the portal does not show it; null until the data is erased */
+      deletionRecordId: string | null;
+    };
   } | null;
+  /** What happens to the hotel's data: held, then erased. Send the same DELETE again to read where it stands now. Absent for a sandbox, which is deleted at once */
+  dataState?: {
+    /** HELD: held, read by no app, and erased when the hold ends · ERASED: erased, for good */
+    status: "HELD" | "ERASED";
+    /** The last day of the hold, YYYY-MM-DD in UTC: the data is erased after it. It can move (erased sooner on request, more time asked for, a last bill still to be made), so read it again before you print it. null once erased, and while no day can be given (a legal hold, which is a dispute or an authority's order, or something that has to be settled first) */
+    heldUntil: string | null;
+    /** ISO 8601 instant the data was erased; null until then */
+    erasedAt: string | null;
+    /** The id of the deletion record, which you open in the partner portal, or ask us for where the portal does not show it; null until the data is erased */
+    deletionRecordId: string | null;
+  };
+}
+
+export interface DataState {
+  /** HELD: held, read by no app, and erased when the hold ends · ERASED: erased, for good */
+  status: "HELD" | "ERASED";
+  /** The last day of the hold, YYYY-MM-DD in UTC: the data is erased after it. It can move (erased sooner on request, more time asked for, a last bill still to be made), so read it again before you print it. null once erased, and while no day can be given (a legal hold, which is a dispute or an authority's order, or something that has to be settled first) */
+  heldUntil: string | null;
+  /** ISO 8601 instant the data was erased; null until then */
+  erasedAt: string | null;
+  /** The id of the deletion record, which you open in the partner portal, or ask us for where the portal does not show it; null until the data is erased */
+  deletionRecordId: string | null;
 }
 
 export interface Organisations {
-  /** The clients you added and pay for, by name */
+  /** The clients you added and have today, by name. A client you removed is not listed */
   organisations: Array<{
     /** Send it as organisationId to POST /properties to add a hotel to this client */
     id: number;
     /** The client's name, as its account holds it. POST /organisations/{id}/close asks for it exactly */
     name: string;
-    /** ACTIVE: the client's owner and staff can sign in · CLOSED: the account is closed and nobody signs in */
+    /** ACTIVE: the client's owner and staff can sign in · CLOSED: ZimmerStack closed the account (an unpaid bill, or our team): its apps are closed and its sign-ins have stopped, and only ZimmerStack opens it again. A client you removed yourself is not on this list */
     status: "ACTIVE" | "CLOSED";
     /** The client's hotels on ZimmerStack today */
     liveHotels: number;
-    /** true: it has no hotels left and you may close it with POST /organisations/{id}/close */
+    /** true: it was left with no hotels and you may remove it with POST /organisations/{id}/close. A client normally goes with its last hotel, so this is true only for one that was left open */
     closable: boolean;
-    /** true: it is CLOSED, you closed it yourself, and POST /properties with this organisationId re-opens it with its new hotel. A client ZimmerStack closed is re-opened by ZimmerStack */
+    /** Always false. It said that a client you removed yourself could be re-opened; such a client is no longer on this list, and comes back when you add a hotel with its owner's email. The field stays so that existing code still reads it */
     reopenable: boolean;
+    /** Of a CLOSED client: what happens to the data of its account and its hotels: held, then erased. null while the client is ACTIVE. Absent for a CLOSED client when there is nothing for you to be told: you had lost every hotel of it before its service ended, it was closed before data was held this way, or the state could not be read just now */
+    dataState?: {
+      /** HELD: held, read by no app, and erased when the hold ends · ERASED: erased, for good */
+      status: "HELD" | "ERASED";
+      /** The last day of the hold, YYYY-MM-DD in UTC: the data is erased after it. It can move (erased sooner on request, more time asked for, a last bill still to be made), so read it again before you print it. null once erased, and while no day can be given (a legal hold, which is a dispute or an authority's order, or something that has to be settled first) */
+      heldUntil: string | null;
+      /** ISO 8601 instant the data was erased; null until then */
+      erasedAt: string | null;
+      /** The id of the deletion record, which you open in the partner portal, or ask us for where the portal does not show it; null until the data is erased */
+      deletionRecordId: string | null;
+    } | null;
   }>;
 }
 
 export interface OrganisationClose {
-  /** The client's exact name, as GET /organisations prints it. Asked so a wrong id never closes a client */
+  /** The client's exact name, as GET /organisations prints it. Asked so a wrong id never removes a client */
   confirm: string;
 }
 
@@ -699,15 +758,26 @@ export interface OrganisationClosed {
   id: number;
   name: string;
   closed: true;
-  /** true: it was already closed before this request */
+  /** true: it was already removed before this request, by this call or with its last hotel */
   replay: boolean;
-  /** Nobody signs in to the client's account any more: its owner, its staff and its keys are switched off. Nothing is deleted */
+  /** The client is removed: its apps are closed, the sign-ins of its owner and its staff have stopped, its keys are switched off, and it is no longer on GET /organisations */
   access: "CLOSED";
   billing: {
     /** The client's subscription you paid for is cancelled */
     state: "CANCELLED";
     /** ISO 8601 instant it was cancelled */
     cancelledAt: string | null;
+  };
+  /** What happens to the data of the client's account and its hotels: held, then erased. Send the same request again to read where it stands now; adding a hotel for the same owner while its data is held brings the client back. Absent when there is nothing for you to be told: you had lost every hotel of the client before its service ended, it was closed before data was held this way, or the state could not be read just now */
+  dataState?: {
+    /** HELD: held, read by no app, and erased when the hold ends · ERASED: erased, for good */
+    status: "HELD" | "ERASED";
+    /** The last day of the hold, YYYY-MM-DD in UTC: the data is erased after it. It can move (erased sooner on request, more time asked for, a last bill still to be made), so read it again before you print it. null once erased, and while no day can be given (a legal hold, which is a dispute or an authority's order, or something that has to be settled first) */
+    heldUntil: string | null;
+    /** ISO 8601 instant the data was erased; null until then */
+    erasedAt: string | null;
+    /** The id of the deletion record, which you open in the partner portal, or ask us for where the portal does not show it; null until the data is erased */
+    deletionRecordId: string | null;
   };
 }
 
@@ -722,7 +792,7 @@ export interface RoomTypesUpsert {
     roomCount: number;
     /** Most adults one room takes */
     adults: number;
-    /** Most children one room takes; default 0 */
+    /** Most children one room takes beside its adults; default 0. A child may also take the place of an adult: a room for 3 adults and 0 children takes 2 adults and 1 child */
     children?: number;
   }>;
 }
@@ -1156,7 +1226,7 @@ export interface BookingCreate {
   checkOut: string;
   /** ISO 4217; must equal the property's (GET /property) */
   currency: string;
-  /** Who booked; found or created in the PMS by phone */
+  /** Who booked; found or created among the hotel's guests by phone */
   guest: {
     /** Full name as the guest typed it */
     name: string;
@@ -1164,7 +1234,7 @@ export interface BookingCreate {
     phone: string & string;
     /** Guest email, when you have it; we write to it only if the owner switches our confirmation on */
     email?: string;
-    /** Special requests for the desk; shown in the PMS, never sent anywhere */
+    /** Special requests, shown with the booking wherever the hotel reads it; never sent anywhere */
     notes?: string;
   };
   /** One entry per ROOM; two rooms of the same type are two entries */
@@ -1175,7 +1245,7 @@ export interface BookingCreate {
     ratePlanId?: number;
     /** Adults in this room; at most the room type's maxAdults */
     adults: number;
-    /** Children in this room; default 0; at most the room type's maxChildren */
+    /** Children in this room; default 0; at most the room type's maxChildren, or more while adults and children together are no more than its maxAdults (a bed in a shared dorm: maxChildren only) */
     children?: number;
     /** The nightly price YOU charged for this room, MAJOR units (e.g. 4500 or "4500.00"), 1 to 21474836, taxes as you sold them */
     nightlyRate: number | string;
@@ -1224,7 +1294,7 @@ export interface BookingModify {
     phone: string & string;
     /** Guest email, when you have it; we write to it only if the owner switches our confirmation on */
     email?: string;
-    /** Special requests for the desk; shown in the PMS, never sent anywhere */
+    /** Special requests, shown with the booking wherever the hotel reads it; never sent anywhere */
     notes?: string;
   };
   /** Every room the booking should have now: a room left out is cancelled */
@@ -1235,7 +1305,7 @@ export interface BookingModify {
     ratePlanId?: number;
     /** Adults in this room; at most the room type's maxAdults */
     adults: number;
-    /** Children in this room; default 0; at most the room type's maxChildren */
+    /** Children in this room; default 0; at most the room type's maxChildren, or more while adults and children together are no more than its maxAdults (a bed in a shared dorm: maxChildren only) */
     children?: number;
     /** The nightly price YOU charged for this room, MAJOR units (e.g. 4500 or "4500.00"), 1 to 21474836, taxes as you sold them */
     nightlyRate: number | string;
@@ -1274,8 +1344,11 @@ export interface Booking {
   balanceDue: string;
   guest: {
     name: string;
+    /** Empty once the hotel has removed this guest's details */
     phone: string;
     email: string | null;
+    /** Only on a booking whose guest's details the hotel has removed (guestDetailsRemovedAt says when): why phone is empty and email is null. Absent on every other booking */
+    contactWithheld?: "removed";
   };
   rooms: Array<{
     bookingRoomId: number;
@@ -1321,6 +1394,10 @@ export interface Booking {
     /** MAJOR units, two decimals: the part of the lines added on top; already inside totalAmount */
     addedToTotal: string;
   };
+  /** Only on a booking a booking site or a live-search partner made (x-zimmerstack.programmes); absent on every other booking. true: the booking was taken for a night with no room free, because the guest already held the seller's confirmation, and the hotel has been alerted. false: every night had a room */
+  oversold?: boolean;
+  /** Only on a booking whose guest's details the hotel has removed: when it did (ISO 8601, UTC). guest.name then reads "Guest removed", guest.phone is empty and guest.email is null. The stay and the money are unchanged. No webhook announces it: you learn of it on your next read. Absent on every other booking */
+  guestDetailsRemovedAt?: string;
 }
 
 export interface BookingsList {
@@ -1344,8 +1421,11 @@ export interface BookingsList {
     balanceDue: string;
     guest: {
       name: string;
+      /** Empty once the hotel has removed this guest's details */
       phone: string;
       email: string | null;
+      /** Only on a booking whose guest's details the hotel has removed (guestDetailsRemovedAt says when): why phone is empty and email is null. Absent on every other booking */
+      contactWithheld?: "removed";
     };
     rooms: Array<{
       bookingRoomId: number;
@@ -1391,6 +1471,10 @@ export interface BookingsList {
       /** MAJOR units, two decimals: the part of the lines added on top; already inside totalAmount */
       addedToTotal: string;
     };
+    /** Only on a booking a booking site or a live-search partner made (x-zimmerstack.programmes); absent on every other booking. true: the booking was taken for a night with no room free, because the guest already held the seller's confirmation, and the hotel has been alerted. false: every night had a room */
+    oversold?: boolean;
+    /** Only on a booking whose guest's details the hotel has removed: when it did (ISO 8601, UTC). guest.name then reads "Guest removed", guest.phone is empty and guest.email is null. The stay and the money are unchanged. No webhook announces it: you learn of it on your next read. Absent on every other booking */
+    guestDetailsRemovedAt?: string;
   }>;
 }
 
@@ -1469,6 +1553,28 @@ export interface Channels {
       /** MAJOR units, when the step is a fixed amount */
       amount: number | null;
     } | null;
+    /** The room limits this connection holds (§2.31): [] = it is shown every room that is free. Set with PUT /channels/{channelId}/limits */
+    limits: Array<{
+      /** The room type the limit is for (GET /catalog) */
+      roomTypeId: number;
+      roomTypeName: string;
+      /** at-most: the site is shown no more than `rooms` rooms of the room type at a time (0 closes it there). hold-back: the site is shown the rooms free less `rooms` */
+      kind: "at-most" | "hold-back";
+      /** at-most: 0 to the room type's rooms. hold-back: 1 to the room type's rooms */
+      rooms: number;
+      /** The first night the limit holds on */
+      from: string;
+      /** The last night it holds on; null = no end */
+      to: string | null;
+      /** true once the channel manager was read holding exactly this limit. false: it was sent and not yet read back; it reads true once the property's limits are next opened or set */
+      held: boolean;
+      /** true when `to` has passed: the limit limits nothing any more, and leaving it out of the next PUT removes it */
+      ended: boolean;
+      /** Where it was last set: the hotel's own screens, a partner's portal, this API, or the channel manager's own screen */
+      setVia: "hotel" | "partner-portal" | "api" | "channel-manager";
+      /** When it was last set, ISO 8601 */
+      setAt: string;
+    }>;
   }>;
   /** Open problems not tied to one connection (for example room counts not going out), by the same rule and the same names as openIssues */
   propertyIssues: Array<{
@@ -1660,8 +1766,8 @@ export interface ChannelBookingsList {
       email?: string | null;
       country: string | null;
       language: string | null;
-      /** Present when phone and email are null because of a rule, not because the booking has none: "retention" = the stay checked out more than 30 days ago (API reads and webhooks alike, a recovered or redelivered event included); "unavailable" = an API read that could not be logged just now, ask again. Absent otherwise */
-      contactWithheld?: "retention" | "unavailable";
+      /** Present when phone and email are null because of a rule, not because the booking has none: "retention" = the stay checked out more than 30 days ago (API reads and webhooks alike, a recovered or redelivered event included); "unavailable" = an API read that could not be logged just now, ask again; "removed" = the hotel has removed this guest's details (guestDetailsRemovedAt says when), and they do not come back. Absent otherwise */
+      contactWithheld?: "retention" | "unavailable" | "removed";
     };
     guestNotes: string | null;
     occupancy: {
@@ -1730,6 +1836,8 @@ export interface ChannelBookingsList {
       virtualCard?: boolean;
       /** true: taxAmount is inside amounts.total. false: it is on top of it. Null when the OTA does not say */
       taxIncludedInAmount?: boolean | null;
+      /** true: a Booking.com booking made before the hotel connected, of which Booking.com sent only a short summary, usually the price before tax. amounts.total may be less than the guest pays: check it on Booking.com. false on every other booking */
+      totalToCheck?: boolean;
     } | null;
     /** The hotel's own tax lines on this booking. Present only where the hotel has confirmed its taxes (outside India) and the booking has been assessed; absent on every other booking */
     taxes?: {
@@ -1749,6 +1857,8 @@ export interface ChannelBookingsList {
     } | null;
     createdAt: string;
     updatedAt: string;
+    /** Only on a booking whose guest's details the hotel has removed: when it did. guest.fullName then reads "Guest removed", and the guest's other fields and guestNotes are null. The stay and the money are unchanged. No webhook announces it: you learn of it on your next read. Absent on every other booking */
+    guestDetailsRemovedAt?: string;
   }>;
   /** More rows matched than limit: ask again with cursor = nextCursor */
   more: boolean;
@@ -2327,7 +2437,7 @@ export interface WebhookSecretRotated {
 
 export interface WebhookTest {
   /** Any event type an endpoint can receive, or zimmerstack.ping; default zimmerstack.ping */
-  eventType?: "channel.booking.created" | "channel.booking.modified" | "channel.booking.cancelled" | "direct.booking.created" | "direct.booking.modified" | "direct.booking.cancelled" | "channel.sync.alert" | "channel.sync.recovered" | "channel.drift.detected" | "channel.drift.healed" | "channel.connect.completed" | "channel.connect.expired" | "channel.connect.stuck" | "ari.availability.changed" | "ari.rates.changed" | "ari.restrictions.changed" | "content.updated" | "platform.incident.opened" | "platform.incident.updated" | "platform.incident.resolved" | "support.ticket.replied" | "support.ticket.closed" | "property.added" | "property.removed" | "api.booking.modified" | "api.booking.cancelled" | "api.booking.checked_in" | "api.booking.no_show" | "zimmerstack.ping";
+  eventType?: "channel.booking.created" | "channel.booking.modified" | "channel.booking.cancelled" | "direct.booking.created" | "direct.booking.modified" | "direct.booking.cancelled" | "channel.sync.alert" | "channel.sync.recovered" | "channel.drift.detected" | "channel.drift.healed" | "channel.connect.completed" | "channel.connect.expired" | "channel.connect.stuck" | "ari.availability.changed" | "ari.rates.changed" | "ari.restrictions.changed" | "content.updated" | "platform.incident.opened" | "platform.incident.updated" | "platform.incident.resolved" | "support.ticket.replied" | "support.ticket.closed" | "property.added" | "property.removed" | "api.booking.modified" | "api.booking.cancelled" | "api.booking.checked_in" | "api.booking.no_show" | "property.data.erased" | "zimmerstack.ping";
 }
 
 export interface WebhookRecover {
@@ -2397,7 +2507,7 @@ export interface WebhookDeliveryDetail {
   payloadBytes: number;
   /** false once the stored body has been dropped (14 days); a redeliver rebuilds it from the event while that is kept (90 days) */
   payloadAvailable: boolean;
-  /** The event as it was sent (the webhook's envelope), with a guest's phone and email masked in this read; null once the stored body has been dropped (payloadAvailable: false) */
+  /** The event as it was sent (the webhook's envelope), with a guest's phone and email masked in this read, and without a guest the hotel has removed since; null once the stored body has been dropped (payloadAvailable: false) */
   payload: unknown;
   /** Every attempt, oldest first */
   attempts_log: Array<{
@@ -3016,8 +3126,8 @@ export interface ChannelBooking {
     email?: string | null;
     country: string | null;
     language: string | null;
-    /** Present when phone and email are null because of a rule, not because the booking has none: "retention" = the stay checked out more than 30 days ago (API reads and webhooks alike, a recovered or redelivered event included); "unavailable" = an API read that could not be logged just now, ask again. Absent otherwise */
-    contactWithheld?: "retention" | "unavailable";
+    /** Present when phone and email are null because of a rule, not because the booking has none: "retention" = the stay checked out more than 30 days ago (API reads and webhooks alike, a recovered or redelivered event included); "unavailable" = an API read that could not be logged just now, ask again; "removed" = the hotel has removed this guest's details (guestDetailsRemovedAt says when), and they do not come back. Absent otherwise */
+    contactWithheld?: "retention" | "unavailable" | "removed";
   };
   guestNotes: string | null;
   occupancy: {
@@ -3086,6 +3196,8 @@ export interface ChannelBooking {
     virtualCard?: boolean;
     /** true: taxAmount is inside amounts.total. false: it is on top of it. Null when the OTA does not say */
     taxIncludedInAmount?: boolean | null;
+    /** true: a Booking.com booking made before the hotel connected, of which Booking.com sent only a short summary, usually the price before tax. amounts.total may be less than the guest pays: check it on Booking.com. false on every other booking */
+    totalToCheck?: boolean;
   } | null;
   /** The hotel's own tax lines on this booking. Present only where the hotel has confirmed its taxes (outside India) and the booking has been assessed; absent on every other booking */
   taxes?: {
@@ -3105,6 +3217,8 @@ export interface ChannelBooking {
   } | null;
   createdAt: string;
   updatedAt: string;
+  /** Only on a booking whose guest's details the hotel has removed: when it did. guest.fullName then reads "Guest removed", and the guest's other fields and guestNotes are null. The stay and the money are unchanged. No webhook announces it: you learn of it on your next read. Absent on every other booking */
+  guestDetailsRemovedAt?: string;
 }
 
 export interface DirectBookingCancel {
@@ -3144,8 +3258,8 @@ export interface DirectBookingCancelResult {
       email?: string | null;
       country: string | null;
       language: string | null;
-      /** Present when phone and email are null because of a rule, not because the booking has none: "retention" = the stay checked out more than 30 days ago (API reads and webhooks alike, a recovered or redelivered event included); "unavailable" = an API read that could not be logged just now, ask again. Absent otherwise */
-      contactWithheld?: "retention" | "unavailable";
+      /** Present when phone and email are null because of a rule, not because the booking has none: "retention" = the stay checked out more than 30 days ago (API reads and webhooks alike, a recovered or redelivered event included); "unavailable" = an API read that could not be logged just now, ask again; "removed" = the hotel has removed this guest's details (guestDetailsRemovedAt says when), and they do not come back. Absent otherwise */
+      contactWithheld?: "retention" | "unavailable" | "removed";
     };
     guestNotes: string | null;
     occupancy: {
@@ -3214,6 +3328,8 @@ export interface DirectBookingCancelResult {
       virtualCard?: boolean;
       /** true: taxAmount is inside amounts.total. false: it is on top of it. Null when the OTA does not say */
       taxIncludedInAmount?: boolean | null;
+      /** true: a Booking.com booking made before the hotel connected, of which Booking.com sent only a short summary, usually the price before tax. amounts.total may be less than the guest pays: check it on Booking.com. false on every other booking */
+      totalToCheck?: boolean;
     } | null;
     /** The hotel's own tax lines on this booking. Present only where the hotel has confirmed its taxes (outside India) and the booking has been assessed; absent on every other booking */
     taxes?: {
@@ -3233,6 +3349,8 @@ export interface DirectBookingCancelResult {
     } | null;
     createdAt: string;
     updatedAt: string;
+    /** Only on a booking whose guest's details the hotel has removed: when it did. guest.fullName then reads "Guest removed", and the guest's other fields and guestNotes are null. The stay and the money are unchanged. No webhook announces it: you learn of it on your next read. Absent on every other booking */
+    guestDetailsRemovedAt?: string;
   };
   refund: {
     /** The refund this call asked for; null on a replay */
@@ -3245,6 +3363,288 @@ export interface DirectBookingCancelResult {
     status: "NONE" | "PENDING" | "PROCESSED" | "MANUAL";
   };
   /** true: the booking was already cancelled; nothing changed and no money moved */
+  replay: boolean;
+}
+
+export interface ChannelBookingNoShow {
+  /** Only matters for a Booking.com booking inside Booking.com's 48 hours from the start of the arrival day. true: tell Booking.com with the no-show fee waived, also for a stay Booking.com collected the money for (Booking.com then cancels the booking and gives the guest's money back). Default false: what the hotel's desk does by default, which for a stay Booking.com collected the money for keeps the fee and tells Booking.com nothing. Where no report can be sent (another booking site, or the 48 hours are over) the no-show is recorded in ZimmerStack either way, and noShow.how says so. */
+  waiveFees?: boolean;
+  /** Why; kept on the booking's activity log in ZimmerStack */
+  reason?: string;
+}
+
+export interface ChannelBookingNoShowResult {
+  /** The booking after the call, the webhook's shape */
+  booking: {
+    id: number;
+    reference: string;
+    /** Our own counter of this booking's events: 1 on its first event, one more on each later one. A higher version is a later state whatever order deliveries arrived in. On a read it is the booking's current version (0: no event since versions began) */
+    version?: number;
+    status: "CONFIRMED" | "CANCELLED";
+    stayStatus: string;
+    channel: {
+      /** The OTA the guest booked on: "BookingCom", "MakeMyTrip", "Goibibo", "Agoda", "Expedia", "AirBNB", "Hostelworld", "GoogleHotelARI", "OpenShopping", or "unknown". A MakeMyTrip booking says "MakeMyTrip" since 25 Nov 2026 (before: "Goibibo"). "Website" on a booking made on the hotel's own website. A sandbox booking keeps the name it was made with. Accept a name you do not know */
+      otaName: string;
+      otaReservationCode: string;
+      source: string;
+      sourceGroup: string;
+    };
+    stay: {
+      checkIn: string;
+      checkOut: string;
+      nights: number;
+      dayUse: boolean;
+    };
+    guest: {
+      fullName: string;
+      firstName: string | null;
+      lastName: string | null;
+      phone?: string | null;
+      email?: string | null;
+      country: string | null;
+      language: string | null;
+      /** Present when phone and email are null because of a rule, not because the booking has none: "retention" = the stay checked out more than 30 days ago (API reads and webhooks alike, a recovered or redelivered event included); "unavailable" = an API read that could not be logged just now, ask again; "removed" = the hotel has removed this guest's details (guestDetailsRemovedAt says when), and they do not come back. Absent otherwise */
+      contactWithheld?: "retention" | "unavailable" | "removed";
+    };
+    guestNotes: string | null;
+    occupancy: {
+      adults: number;
+      children: number;
+    };
+    rooms: Array<{
+      roomTypeId: number;
+      roomTypeName: string;
+      ratePlanId?: number | null;
+      mealPlan: "EP" | "CP" | "MAP" | "AP";
+      /** Where mealPlan came from. "ota": the OTA said it. "ratePlan": the OTA said nothing, so it is the meal of the hotel's own rate plan. "default": nobody said, so EP. Null on bookings from before 25 Nov 2026 */
+      mealPlanSource?: "ota" | "ratePlan" | "default" | null;
+      /** The OTA's own words about the meal, as it sent them (at most 500 characters). Show them to the desk. Null when the OTA sent none */
+      mealPlanText?: string | null;
+      /** A price the OTA's words state for one meal the guest can add, for example breakfast on a room-only rate. It is not inside the room's price. Null when the words state none, or more than one */
+      mealPrice?: {
+        /** Major units of currency, with two decimals */
+        amount: number;
+        /** ISO 4217. The currency the OTA's words name; when they name none, the booking's own */
+        currency: string;
+        /** What the price counts. UNKNOWN when the OTA's words do not say */
+        basis: "PER_PERSON_PER_NIGHT" | "PER_ROOM_PER_NIGHT" | "PER_PERSON_PER_STAY" | "PER_STAY" | "UNKNOWN";
+      } | null;
+      adults: number;
+      children: number;
+      checkIn: string;
+      checkOut: string;
+      nights: number;
+      dayUse: boolean;
+      ratePerNight: number;
+      amount: number;
+      /** The OTA's price for each night of this room, in date order. A tax the OTA lists apart is not inside them. Null when the OTA sent none, and on bookings from before 25 Nov 2026 */
+      nightlyRates?: Array<{
+        /** The night, as a hotel-local date */
+        date: string;
+        /** The OTA's price for this night, in amounts.currency */
+        amount: number;
+      }> | null;
+      /** The OTA's commission on this room as the OTA sent it, in finance.currency. Null when the OTA sent none for the room */
+      commission?: number | null;
+      status: string;
+    }>;
+    amounts: {
+      currency: string;
+      total: number;
+      paid: number;
+      balanceDue: number;
+      paymentCollect: "ota" | "property" | "unknown";
+      /** ISO 4217. Present only when the OTA sent the booking in another currency than the property's: the amounts in this booking (total, paid, balanceDue, each room's ratePerNight and amount) are then in THIS currency as the OTA sent them, not converted. Absent otherwise */
+      receivedCurrency?: string;
+    };
+    finance: {
+      otaName: string;
+      amountBasis: string;
+      currency: string | null;
+      grossAmount: number | null;
+      commissionAmount: number | null;
+      taxAmount: number | null;
+      netPayoutAmount: number | null;
+      /** The OTA's own fee on top of its commission, where it sent one; null when it named none. Informational: netPayoutAmount is gross minus commission and does not subtract it */
+      feeAmount?: number | null;
+      /** How the guest pays, in the OTA's own word (for example "credit_card"); null when the OTA sent none. A label only */
+      paymentType?: string | null;
+      /** true when the OTA pays the property with a virtual card it issues: the guest does not pay the desk for the room. true or false only; the card itself is never sent */
+      virtualCard?: boolean;
+      /** true: taxAmount is inside amounts.total. false: it is on top of it. Null when the OTA does not say */
+      taxIncludedInAmount?: boolean | null;
+      /** true: a Booking.com booking made before the hotel connected, of which Booking.com sent only a short summary, usually the price before tax. amounts.total may be less than the guest pays: check it on Booking.com. false on every other booking */
+      totalToCheck?: boolean;
+    } | null;
+    /** The hotel's own tax lines on this booking. Present only where the hotel has confirmed its taxes (outside India) and the booking has been assessed; absent on every other booking */
+    taxes?: {
+      lines: Array<{
+        code: string;
+        name: string;
+        kind: "TAX" | "FEE" | "PASS_THROUGH";
+        includedInRate: boolean;
+        amount: number;
+      }>;
+      includedInRates: number;
+      addedToTotal: number;
+    };
+    cancellation: {
+      at: string;
+      reason: string | null;
+    } | null;
+    createdAt: string;
+    updatedAt: string;
+    /** Only on a booking whose guest's details the hotel has removed: when it did. guest.fullName then reads "Guest removed", and the guest's other fields and guestNotes are null. The stay and the money are unchanged. No webhook announces it: you learn of it on your next read. Absent on every other booking */
+    guestDetailsRemovedAt?: string;
+  };
+  noShow: {
+    /** REPORTED: the booking site was told. The booking stays as it is (stayStatus UPCOMING) until the booking site cancels it, usually within minutes; channel.booking.cancelled then arrives as for any cancellation. CLOSED: the no-show is recorded in ZimmerStack (stayStatus NOSHOW, each room NOSHOW, status still CONFIRMED) and the nights are on sale again; no event follows. */
+    outcome: "REPORTED" | "CLOSED";
+    /** FEE_WAIVED: reported to Booking.com with the no-show fee waived, so no commission is due. FEE_KEPT: the booking site collected the guest's money and it is kept; the booking site was not told. WINDOW_MISSED: Booking.com's 48 hours were over, so it could not be told and its commission stays due. REPORT_UNANSWERED: a report went out, the booking site did not answer and the hotel closed the stay in ZimmerStack (read on a replay only). NO_REPORT: a booking site that takes no no-show report through the channel manager; recorded in ZimmerStack only. */
+    how: "FEE_WAIVED" | "FEE_KEPT" | "WINDOW_MISSED" | "REPORT_UNANSWERED" | "NO_REPORT";
+    /** true: a no-show report went to the booking site */
+    bookingSiteTold: boolean;
+    /** The booking site as the hotel reads it, e.g. "Booking.com" */
+    bookingSite: string;
+    /** When the no-show was reported or recorded (ISO 8601, UTC); null on a booking closed before this was kept */
+    reportedAt: string | null;
+    /** When the booking site's own cancellation confirmed a report; null until then, and always on a CLOSED no-show */
+    confirmedAt: string | null;
+  };
+  /** true: a no-show was already reported or recorded for this booking; nothing was done again */
+  replay: boolean;
+}
+
+export interface DirectBookingNoShow {
+  /** Why; kept on the booking's activity log in ZimmerStack */
+  reason?: string;
+}
+
+export interface DirectBookingNoShowResult {
+  /** The booking after the call, the webhook's shape: status CONFIRMED, stayStatus NOSHOW, each room NOSHOW, amounts.paid unchanged */
+  booking: {
+    id: number;
+    reference: string;
+    /** Our own counter of this booking's events: 1 on its first event, one more on each later one. A higher version is a later state whatever order deliveries arrived in. On a read it is the booking's current version (0: no event since versions began) */
+    version?: number;
+    status: "CONFIRMED" | "CANCELLED";
+    stayStatus: string;
+    channel: {
+      /** The OTA the guest booked on: "BookingCom", "MakeMyTrip", "Goibibo", "Agoda", "Expedia", "AirBNB", "Hostelworld", "GoogleHotelARI", "OpenShopping", or "unknown". A MakeMyTrip booking says "MakeMyTrip" since 25 Nov 2026 (before: "Goibibo"). "Website" on a booking made on the hotel's own website. A sandbox booking keeps the name it was made with. Accept a name you do not know */
+      otaName: string;
+      otaReservationCode: string;
+      source: string;
+      sourceGroup: string;
+    };
+    stay: {
+      checkIn: string;
+      checkOut: string;
+      nights: number;
+      dayUse: boolean;
+    };
+    guest: {
+      fullName: string;
+      firstName: string | null;
+      lastName: string | null;
+      phone?: string | null;
+      email?: string | null;
+      country: string | null;
+      language: string | null;
+      /** Present when phone and email are null because of a rule, not because the booking has none: "retention" = the stay checked out more than 30 days ago (API reads and webhooks alike, a recovered or redelivered event included); "unavailable" = an API read that could not be logged just now, ask again; "removed" = the hotel has removed this guest's details (guestDetailsRemovedAt says when), and they do not come back. Absent otherwise */
+      contactWithheld?: "retention" | "unavailable" | "removed";
+    };
+    guestNotes: string | null;
+    occupancy: {
+      adults: number;
+      children: number;
+    };
+    rooms: Array<{
+      roomTypeId: number;
+      roomTypeName: string;
+      ratePlanId?: number | null;
+      mealPlan: "EP" | "CP" | "MAP" | "AP";
+      /** Where mealPlan came from. "ota": the OTA said it. "ratePlan": the OTA said nothing, so it is the meal of the hotel's own rate plan. "default": nobody said, so EP. Null on bookings from before 25 Nov 2026 */
+      mealPlanSource?: "ota" | "ratePlan" | "default" | null;
+      /** The OTA's own words about the meal, as it sent them (at most 500 characters). Show them to the desk. Null when the OTA sent none */
+      mealPlanText?: string | null;
+      /** A price the OTA's words state for one meal the guest can add, for example breakfast on a room-only rate. It is not inside the room's price. Null when the words state none, or more than one */
+      mealPrice?: {
+        /** Major units of currency, with two decimals */
+        amount: number;
+        /** ISO 4217. The currency the OTA's words name; when they name none, the booking's own */
+        currency: string;
+        /** What the price counts. UNKNOWN when the OTA's words do not say */
+        basis: "PER_PERSON_PER_NIGHT" | "PER_ROOM_PER_NIGHT" | "PER_PERSON_PER_STAY" | "PER_STAY" | "UNKNOWN";
+      } | null;
+      adults: number;
+      children: number;
+      checkIn: string;
+      checkOut: string;
+      nights: number;
+      dayUse: boolean;
+      ratePerNight: number;
+      amount: number;
+      /** The OTA's price for each night of this room, in date order. A tax the OTA lists apart is not inside them. Null when the OTA sent none, and on bookings from before 25 Nov 2026 */
+      nightlyRates?: Array<{
+        /** The night, as a hotel-local date */
+        date: string;
+        /** The OTA's price for this night, in amounts.currency */
+        amount: number;
+      }> | null;
+      /** The OTA's commission on this room as the OTA sent it, in finance.currency. Null when the OTA sent none for the room */
+      commission?: number | null;
+      status: string;
+    }>;
+    amounts: {
+      currency: string;
+      total: number;
+      paid: number;
+      balanceDue: number;
+      paymentCollect: "ota" | "property" | "unknown";
+      /** ISO 4217. Present only when the OTA sent the booking in another currency than the property's: the amounts in this booking (total, paid, balanceDue, each room's ratePerNight and amount) are then in THIS currency as the OTA sent them, not converted. Absent otherwise */
+      receivedCurrency?: string;
+    };
+    finance: {
+      otaName: string;
+      amountBasis: string;
+      currency: string | null;
+      grossAmount: number | null;
+      commissionAmount: number | null;
+      taxAmount: number | null;
+      netPayoutAmount: number | null;
+      /** The OTA's own fee on top of its commission, where it sent one; null when it named none. Informational: netPayoutAmount is gross minus commission and does not subtract it */
+      feeAmount?: number | null;
+      /** How the guest pays, in the OTA's own word (for example "credit_card"); null when the OTA sent none. A label only */
+      paymentType?: string | null;
+      /** true when the OTA pays the property with a virtual card it issues: the guest does not pay the desk for the room. true or false only; the card itself is never sent */
+      virtualCard?: boolean;
+      /** true: taxAmount is inside amounts.total. false: it is on top of it. Null when the OTA does not say */
+      taxIncludedInAmount?: boolean | null;
+      /** true: a Booking.com booking made before the hotel connected, of which Booking.com sent only a short summary, usually the price before tax. amounts.total may be less than the guest pays: check it on Booking.com. false on every other booking */
+      totalToCheck?: boolean;
+    } | null;
+    /** The hotel's own tax lines on this booking. Present only where the hotel has confirmed its taxes (outside India) and the booking has been assessed; absent on every other booking */
+    taxes?: {
+      lines: Array<{
+        code: string;
+        name: string;
+        kind: "TAX" | "FEE" | "PASS_THROUGH";
+        includedInRate: boolean;
+        amount: number;
+      }>;
+      includedInRates: number;
+      addedToTotal: number;
+    };
+    cancellation: {
+      at: string;
+      reason: string | null;
+    } | null;
+    createdAt: string;
+    updatedAt: string;
+    /** Only on a booking whose guest's details the hotel has removed: when it did. guest.fullName then reads "Guest removed", and the guest's other fields and guestNotes are null. The stay and the money are unchanged. No webhook announces it: you learn of it on your next read. Absent on every other booking */
+    guestDetailsRemovedAt?: string;
+  };
+  /** true: the booking was already a no-show; nothing was done again */
   replay: boolean;
 }
 
@@ -3495,6 +3895,8 @@ export interface ChannelMapping {
     occupancy: number | null;
     /** Our rate plan matched to this line now (its id from GET /catalog); null when none is */
     ratePlanId: number | null;
+    /** true when the hotel sells this booking site at a markup and the line is matched to the site's marked-up copy of ratePlanId: the site is sent that rate plan's price with the markup on top. Send ratePlanId back as it reads; the line is saved as the copy. false on every other line */
+    viaMarkupPlan: boolean;
     /** This line carries the rate's availability and stay rules. Only meaningful where usesPrimary is true */
     primary: boolean;
     /** For a line with no match: the rate plan our own matching would propose, by name and occupancy; null when it has none. Never saved until you send it */
@@ -3589,6 +3991,130 @@ export interface ChannelConsole {
   url: string | null;
   /** How long the session lasts from now */
   expiresInSeconds: number;
+}
+
+export interface ListingStayRules {
+  propertyId: number;
+  /** The Airbnb connection, as GET /channels names it */
+  channelId: string;
+  /** Airbnb's id of the listing: otaRoom.code of its line in the connection's mapping */
+  listingId: string;
+  /** The listing's name on Airbnb; null when Airbnb did not say just now */
+  listingName: string | null;
+  /** false while changing a listing through ZimmerStack is switched off (a PUT then answers 409 CHANNEL_NOT_AVAILABLE, details.reason changes_switched_off); reading always works */
+  mayChange: boolean;
+  /** What the listing holds now. A field Airbnb holds no value for is null */
+  stayRules: {
+    /** Hours of notice a booking needs before arrival */
+    noticeHours: number | null;
+    /** true: a guest may still send a request to book inside that notice */
+    requestInsideNotice: boolean | null;
+    /** The booking window: how many days ahead a guest may book. -1 means no limit, which is read here and never set */
+    daysAhead: number | null;
+    /** true: a guest may still send a request to book past the booking window */
+    requestBeyondDaysAhead: boolean | null;
+    /** Days kept free between two stays */
+    daysBetweenStays: number | null;
+    /** The longest stay, in nights */
+    longestStay: number | null;
+    /** true: a guest may still send a request for a longer stay */
+    requestAboveLongestStay: boolean | null;
+  };
+  /** What a PUT may send for each field */
+  choices: {
+    /** The hours of notice Airbnb takes */
+    noticeHours: Array<number>;
+    /** The booking windows that can be sent, in days. The value the listing holds now is among them even when it is not one that can be sent (-1, no limit) */
+    daysAhead: Array<number>;
+    daysBetweenStays: Array<number>;
+    /** The longest stay may be 1 to this many nights */
+    longestStayMax: number;
+  };
+}
+
+export interface ListingStayRulesWrite {
+  /** Only the fields to change, each with from (what your last read gave) and to. A field left out is not touched */
+  changes: {
+    noticeHours?: {
+      /** The value your last read gave for this field: the save is refused when the listing holds another now */
+      from: number | null;
+      /** The value to save */
+      to: number;
+    };
+    requestInsideNotice?: {
+      /** The value your last read gave for this field: the save is refused when the listing holds another now */
+      from: boolean | null;
+      /** The value to save */
+      to: boolean;
+    };
+    daysAhead?: {
+      /** The value your last read gave for this field: the save is refused when the listing holds another now */
+      from: number | null;
+      /** The value to save */
+      to: number;
+    };
+    requestBeyondDaysAhead?: {
+      /** The value your last read gave for this field: the save is refused when the listing holds another now */
+      from: boolean | null;
+      /** The value to save */
+      to: boolean;
+    };
+    daysBetweenStays?: {
+      /** The value your last read gave for this field: the save is refused when the listing holds another now */
+      from: number | null;
+      /** The value to save */
+      to: number;
+    };
+    longestStay?: {
+      /** The value your last read gave for this field: the save is refused when the listing holds another now */
+      from: number | null;
+      /** The value to save */
+      to: number;
+    };
+    requestAboveLongestStay?: {
+      /** The value your last read gave for this field: the save is refused when the listing holds another now */
+      from: boolean | null;
+      /** The value to save */
+      to: boolean;
+    };
+  };
+}
+
+export interface ListingStayRulesSaved {
+  propertyId: number;
+  /** The Airbnb connection, as GET /channels names it */
+  channelId: string;
+  /** Airbnb's id of the listing: otaRoom.code of its line in the connection's mapping */
+  listingId: string;
+  /** What the listing holds now. A field Airbnb holds no value for is null */
+  stayRules: {
+    /** Hours of notice a booking needs before arrival */
+    noticeHours: number | null;
+    /** true: a guest may still send a request to book inside that notice */
+    requestInsideNotice: boolean | null;
+    /** The booking window: how many days ahead a guest may book. -1 means no limit, which is read here and never set */
+    daysAhead: number | null;
+    /** true: a guest may still send a request to book past the booking window */
+    requestBeyondDaysAhead: boolean | null;
+    /** Days kept free between two stays */
+    daysBetweenStays: number | null;
+    /** The longest stay, in nights */
+    longestStay: number | null;
+    /** true: a guest may still send a request for a longer stay */
+    requestAboveLongestStay: boolean | null;
+  };
+  /** What a PUT may send for each field */
+  choices: {
+    /** The hours of notice Airbnb takes */
+    noticeHours: Array<number>;
+    /** The booking windows that can be sent, in days. The value the listing holds now is among them even when it is not one that can be sent (-1, no limit) */
+    daysAhead: Array<number>;
+    daysBetweenStays: Array<number>;
+    /** The longest stay may be 1 to this many nights */
+    longestStayMax: number;
+  };
+  /** false when the listing already held every value sent: nothing was sent to Airbnb */
+  changed: boolean;
 }
 
 export interface Readiness {
@@ -4085,6 +4611,131 @@ export interface CloseResult {
   lane?: boolean;
 }
 
+export interface NewDates {
+  /** false where this property has no calendar on the channel manager, so there is no rule to switch */
+  applicable: boolean;
+  /** true: each new date opens closed, with 0 rooms on every room type, until a count is written for it (PUT /availability). false: each new date opens for sale */
+  closed: boolean;
+  /** With closed true: the last date the rule has accounted for, so every date after it opens closed. null with closed false */
+  closedThrough: string | null;
+  /** How far ahead a new date comes onto the calendar, in days. One date arrives each night */
+  opensDaysAhead: number;
+  /** What this hotel may choose for opensDaysAhead: [365, 500] at a hotel on the ZimmerStack PMS, which counts its own rooms. Empty where there is nothing to choose: a hotel on the channel manager alone, whose calendar runs 500 days */
+  opensDaysAheadChoices: Array<number>;
+  /** 500 while the hotel has asked for 500 days and the dates past the year are being priced before they open; opensDaysAhead reads 365 until they have opened. null otherwise */
+  opensDaysAheadPending: number | null;
+  /** What a date that opens for sale opens with. room-type-rooms: the room type's own number of rooms (a hotel on the channel manager alone); to open with another number, change the room type's number of rooms. rooms-free: the rooms free that night (a hotel on the ZimmerStack PMS) */
+  opensWith: "room-type-rooms" | "rooms-free";
+}
+
+export interface NewDatesWrite {
+  /** true: new dates open closed from tonight. false: new dates open for sale again from tonight */
+  closed?: boolean;
+  /** A hotel on the ZimmerStack PMS only (opensDaysAheadChoices says so). 500: the dates between a year and 500 days ahead are priced at each rate plan's standing price and then opened, at the next nightly run; refused while a rate plan has no price of its own. 365: the dates more than a year ahead that nobody gave a count are closed again; bookings already taken there stay */
+  opensDaysAhead?: 365 | 500;
+}
+
+export interface NewDatesSwitched {
+  /** false where this property has no calendar on the channel manager, so there is no rule to switch */
+  applicable: boolean;
+  /** true: each new date opens closed, with 0 rooms on every room type, until a count is written for it (PUT /availability). false: each new date opens for sale */
+  closed: boolean;
+  /** With closed true: the last date the rule has accounted for, so every date after it opens closed. null with closed false */
+  closedThrough: string | null;
+  /** How far ahead a new date comes onto the calendar, in days. One date arrives each night */
+  opensDaysAhead: number;
+  /** What this hotel may choose for opensDaysAhead: [365, 500] at a hotel on the ZimmerStack PMS, which counts its own rooms. Empty where there is nothing to choose: a hotel on the channel manager alone, whose calendar runs 500 days */
+  opensDaysAheadChoices: Array<number>;
+  /** 500 while the hotel has asked for 500 days and the dates past the year are being priced before they open; opensDaysAhead reads 365 until they have opened. null otherwise */
+  opensDaysAheadPending: number | null;
+  /** What a date that opens for sale opens with. room-type-rooms: the room type's own number of rooms (a hotel on the channel manager alone); to open with another number, change the room type's number of rooms. rooms-free: the rooms free that night (a hotel on the ZimmerStack PMS) */
+  opensWith: "room-type-rooms" | "rooms-free";
+  /** false when the hotel already had this rule: nothing was written and nothing was counted against a budget */
+  changed: boolean;
+}
+
+export interface ChannelLimits {
+  channelId: string;
+  /** The channel: BookingCom, Expedia, Agoda, Airbnb, GoMMT, … */
+  kind: string;
+  title: string | null;
+  /** Every limit of this connection that was not removed, from our own record */
+  limits: Array<{
+    /** The room type the limit is for (GET /catalog) */
+    roomTypeId: number;
+    roomTypeName: string;
+    /** at-most: the site is shown no more than `rooms` rooms of the room type at a time (0 closes it there). hold-back: the site is shown the rooms free less `rooms` */
+    kind: "at-most" | "hold-back";
+    /** at-most: 0 to the room type's rooms. hold-back: 1 to the room type's rooms */
+    rooms: number;
+    /** The first night the limit holds on */
+    from: string;
+    /** The last night it holds on; null = no end */
+    to: string | null;
+    /** true once the channel manager was read holding exactly this limit. false: it was sent and not yet read back; it reads true once the property's limits are next opened or set */
+    held: boolean;
+    /** true when `to` has passed: the limit limits nothing any more, and leaving it out of the next PUT removes it */
+    ended: boolean;
+    /** Where it was last set: the hotel's own screens, a partner's portal, this API, or the channel manager's own screen */
+    setVia: "hotel" | "partner-portal" | "api" | "channel-manager";
+    /** When it was last set, ISO 8601 */
+    setAt: string;
+  }>;
+  notice: string;
+}
+
+export interface ChannelLimitsWrite {
+  /** The connection's WHOLE list. A limit is known by its room type, its kind and its start: one sent as it is held is kept, one with another number or end is changed, one left out is removed, and [] removes them all */
+  limits: Array<{
+    roomTypeId: number;
+    /** at-most: the site is shown no more than `rooms` rooms of the room type at a time (0 closes it there). hold-back: the site is shown the rooms free less `rooms` */
+    kind: "at-most" | "hold-back";
+    rooms: number;
+    /** Left out: the limit of this room type and kind that holds today keeps its start; with none, a new limit starts today in the property's timezone. A new limit starts today or later */
+    from?: string;
+    /** Left out or null: no end */
+    to?: string | null;
+  }>;
+}
+
+export interface ChannelLimitsSet {
+  channelId: string;
+  /** The channel: BookingCom, Expedia, Agoda, Airbnb, GoMMT, … */
+  kind: string;
+  title: string | null;
+  /** Every limit of this connection that was not removed, from our own record */
+  limits: Array<{
+    /** The room type the limit is for (GET /catalog) */
+    roomTypeId: number;
+    roomTypeName: string;
+    /** at-most: the site is shown no more than `rooms` rooms of the room type at a time (0 closes it there). hold-back: the site is shown the rooms free less `rooms` */
+    kind: "at-most" | "hold-back";
+    /** at-most: 0 to the room type's rooms. hold-back: 1 to the room type's rooms */
+    rooms: number;
+    /** The first night the limit holds on */
+    from: string;
+    /** The last night it holds on; null = no end */
+    to: string | null;
+    /** true once the channel manager was read holding exactly this limit. false: it was sent and not yet read back; it reads true once the property's limits are next opened or set */
+    held: boolean;
+    /** true when `to` has passed: the limit limits nothing any more, and leaving it out of the next PUT removes it */
+    ended: boolean;
+    /** Where it was last set: the hotel's own screens, a partner's portal, this API, or the channel manager's own screen */
+    setVia: "hotel" | "partner-portal" | "api" | "channel-manager";
+    /** When it was last set, ISO 8601 */
+    setAt: string;
+  }>;
+  notice: string;
+  /** false when the connection already held exactly this list: nothing was sent and nothing was counted against a budget */
+  changed: boolean;
+  /** What this request did */
+  applied: {
+    added: number;
+    changed: number;
+    removed: number;
+  };
+}
+
 export interface Explain {
   /** When this was read (ISO 8601, UTC). Everything here is our record: no call was made to the channel manager */
   asOf: string;
@@ -4348,6 +4999,519 @@ export interface SandboxFaultView {
   watch: Array<string>;
 }
 
+export interface SiteBookingMessage {
+  /** The hotel's code at your site, as the hotel's own person typed it when connecting */
+  hotelCode: string;
+  /** Your own reservation number. The same number on a change and on a cancel; a repeat of a message changes nothing */
+  reservationNumber: string;
+  /** new: a booking you just sold. changed: the same reservation as it now stands. cancelled: the guest or you cancelled it */
+  status: "new" | "changed" | "cancelled";
+  /** Hotel-local calendar date, YYYY-MM-DD */
+  checkIn?: string;
+  /** Exclusive: the checkout day is not a night */
+  checkOut?: string;
+  /** ISO 4217; must be the hotel's */
+  currency?: string;
+  /** Who booked. The guest pays at the hotel */
+  guest?: {
+    /** Full name as the guest typed it */
+    name: string;
+    /** Guest phone, digits with an optional leading + */
+    phone: string & string;
+    /** Guest email, when you have it; we write to it only if the owner switches our confirmation on */
+    email?: string;
+    /** Special requests, shown with the booking wherever the hotel reads it; never sent anywhere */
+    notes?: string;
+  };
+  /** One entry per ROOM; two rooms of the same kind are two entries */
+  rooms?: Array<{
+    /** Your code for the room */
+    roomCode: string;
+    /** Your code for the rate of that room */
+    rateCode: string;
+    /** Adults in this room */
+    adults: number;
+    /** Children in this room; default 0 */
+    children?: number;
+    /** One entry for every night of the stay, no night twice and none missing */
+    nightlyPrices: Array<{
+      /** The night */
+      date: string;
+      /** What you charged the guest for this room on this night, tax inside, MAJOR units, 1 to 21474836 */
+      price: number | string;
+    }>;
+  }>;
+  /** Anything the hotel should know; shown with the booking */
+  notes?: string;
+  /** Optional: the commission you will charge the hotel for the whole stay, MAJOR units in the booking's currency (e.g. 1455 or "1455.00"), from 0 to the stay's total. Stated: the hotel sees it on the booking as your figure. Not stated: the hotel sees none, and ZimmerStack never works one out. ZimmerStack never collects it. Read on a new and on a changed message; a changed message is the reservation as it now stands, so one that states none clears it. Not read on a cancelled message */
+  commission?: number | string;
+  /** On a cancelled message: why, for the hotel's history */
+  cancelReason?: string;
+}
+
+export interface SiteBooking {
+  hotelCode: string;
+  reservationNumber: string;
+  bookingId: number;
+  reference: string;
+  /** Where the stay stands at the hotel */
+  status: "UPCOMING" | "INHOUSE" | "COMPLETED" | "CANCELLED" | "NOSHOW";
+  /** APPLIED: done. REPEAT: we already had this message; nothing changed. HELD: a change to a stay that has arrived waits for the hotel, which is told, and was not applied */
+  outcome: "APPLIED" | "REPEAT" | "HELD";
+  /** True: we took the booking for a night with no room free, and the hotel has been alerted. The guest's confirmation stands */
+  oversold: boolean;
+  checkIn: string;
+  checkOut: string;
+  nights: number;
+  currency: string;
+  /** The stay's total as we hold it, tax inside */
+  totalAmount: string;
+  rooms: Array<{
+    roomCode: string | null;
+    rateCode: string | null;
+    adults: number;
+    children: number;
+    nightlyPrice: string;
+    status: string;
+  }>;
+  /** Changes whenever the booking does, on either side */
+  version: string;
+  createdAt: string;
+  cancelledAt: string | null;
+}
+
+export interface SiteBookable {
+  /** The hotel's code at your site, as the hotel's own person typed it when connecting */
+  hotelCode: string;
+  /** Hotel-local calendar date, YYYY-MM-DD */
+  checkIn: string;
+  /** Exclusive: the checkout day is not a night */
+  checkOut: string;
+  rooms: Array<{
+    /** Your code for the room */
+    roomCode: string;
+    /** Your code for the rate of that room */
+    rateCode: string;
+    adults: number;
+    children?: number;
+  }>;
+}
+
+export interface SiteBookableAnswer {
+  /** True when every room asked for is bookable now. Advisory: nothing is held. A booking you then send is still taken when a night is full or a stay rule says no. It is refused when a rate is not matched or the party is too large for the room */
+  bookable: boolean;
+  rooms: Array<{
+    roomCode: string;
+    rateCode: string;
+    bookable: boolean;
+    reason: "NO_ROOM_FREE" | "STOP_SELL" | "CLOSED_TO_ARRIVAL" | "CLOSED_TO_DEPARTURE" | "MIN_STAY" | "MAX_STAY" | "NOT_MATCHED" | "TOO_MANY_GUESTS" | "NO_PRICE" | null;
+    /** The first night the reason is about, when it is about one */
+    date: string | null;
+  }>;
+}
+
+export interface SiteFullSend {
+  /** The hotel's code at your site, as the hotel's own person typed it when connecting */
+  hotelCode: string;
+}
+
+export interface SiteFullSendAccepted {
+  /** The ask is on record. The calendar itself is sent to your address as changes messages, the first with full: true */
+  accepted: true;
+  hotelCode: string;
+}
+
+export interface SiteHotelCall {
+  /** Unique per message. The same messageId twice is the same message: taking it twice must be safe */
+  messageId: string;
+  /** The hotel's code at your site, as the hotel's own person typed it when connecting */
+  hotelCode: string;
+  /** When we made the message, ISO 8601, UTC */
+  sentAt: string;
+}
+
+export interface SiteChangesCall {
+  /** Unique per message. The same messageId twice is the same message: taking it twice must be safe */
+  messageId: string;
+  /** The hotel's code at your site, as the hotel's own person typed it when connecting */
+  hotelCode: string;
+  /** When we made the message, ISO 8601, UTC */
+  sentAt: string;
+  /** True: this is the whole calendar for the hotel (the first of its messages replaces what you hold); false: only what changed */
+  full: boolean;
+  /** ISO 4217: the currency of every price in the message, the hotel's own */
+  currency: string;
+  /** Room counts, prices and stay rules, each for a range of nights */
+  changes: Array<{
+    type: "availability";
+    /** Your code for the room */
+    roomCode: string;
+    /** First night the value holds for */
+    from: string;
+    /** Last night the value holds for, inclusive */
+    to: string;
+    /** Rooms of this kind free to sell on each night of the range. Never sell more */
+    available: number;
+  } | {
+    type: "price";
+    /** Your code for the room */
+    roomCode: string;
+    /** Your code for the rate of that room */
+    rateCode: string;
+    /** First night the value holds for */
+    from: string;
+    /** Last night the value holds for, inclusive */
+    to: string;
+    /** The price of one night, tax inside, as a decimal string in the currency's own decimals ("4500.00"); the currency is the message's */
+    price: string;
+    /** Only for a rate you price per person: the party this price is for */
+    guests?: number;
+  } | {
+    type: "restrictions";
+    /** Your code for the room */
+    roomCode: string;
+    /** Your code for the rate of that room */
+    rateCode: string;
+    /** First night the value holds for */
+    from: string;
+    /** Last night the value holds for, inclusive */
+    to: string;
+    /** True: do not sell this rate on these nights. Left out when you declared you cannot hold it */
+    stopSell?: boolean;
+    /** True: no stay may begin on these nights. Left out when you declared you cannot hold it */
+    closedToArrival?: boolean;
+    /** True: no stay may end on these nights. Left out when you declared you cannot hold it */
+    closedToDeparture?: boolean;
+    /** Fewest nights for a stay that begins on these nights; 0 or 1 is no minimum. Left out when you declared you cannot hold it */
+    minStayArrival?: number;
+    /** Fewest nights for any stay that includes these nights; 0 or 1 is no minimum. Left out when you declared you cannot hold it */
+    minStayThrough?: number;
+    /** Most nights a stay may last; 0 is no maximum. Left out when you declared you cannot hold it */
+    maxStay?: number;
+  }>;
+}
+
+export interface SiteOkAnswer {
+  ok: true;
+}
+
+export interface SiteRoomsAnswer {
+  ok: true;
+  rooms: Array<{
+    /** Your code for the room */
+    roomCode: string;
+    /** The room's name as the hotel knows it at your site */
+    name: string;
+    /** The rates of this room */
+    rates: Array<{
+      /** Your code for the rate of that room */
+      rateCode: string;
+      /** The rate's name as the hotel knows it at your site */
+      name: string;
+      /** PER_ROOM: one price a night. PER_PERSON: a price per party size; we send one price for each size up to maxGuests */
+      pricing?: "PER_ROOM" | "PER_PERSON";
+      /** The most guests the rate takes */
+      maxGuests?: number;
+      /** ISO 4217: the currency you sell this rate in; it must be the hotel's */
+      currency: string;
+      /** True: this rate takes no values from us (it follows another rate at your site); it can be matched for bookings and is never sent */
+      readOnly?: boolean;
+    }>;
+  }>;
+}
+
+export interface BookingSiteDeclarations {
+  stayRules: {
+    stopSell: boolean;
+    closedToArrival: boolean;
+    closedToDeparture: boolean;
+    minStayArrival: boolean;
+    minStayThrough: boolean;
+    maxStay: boolean;
+  };
+  pricing: "PER_ROOM" | "PER_PERSON" | "BOTH";
+  maxMessagesPerMinute: number | null;
+  noFullSendOnATimer: true;
+  guestPaysAtHotel: true;
+}
+
+export interface SearchHotels {
+  /** The hotels that switched you on and are ready to be shown, by id */
+  hotels: Array<{
+    /** The hotel's id: X-ZS-Property on GET /content and POST /bookings, and {propertyId} in the two calls below */
+    propertyId: number;
+    name: string;
+    address: {
+      city: string | null;
+      state: string | null;
+      country: string | null;
+    };
+    /** The hotel's pin; null when it has none */
+    location: {
+      lat: number;
+      lng: number;
+    } | null;
+    /** ISO 4217: what the hotel sells in, and what every price of it is in */
+    currency: string;
+    /** Moves when the hotel's content does: read GET /content again when it differs from the one you hold */
+    contentVersion: string;
+    /** Only with a stay in the query: whether anything can be booked for it */
+    available?: boolean;
+    /** Only with a stay in the query: the cheapest offer, or null when nothing can be booked */
+    from?: {
+      /** The cheapest offer's total for the stay, for one room */
+      total: string;
+      ratePlanId: number;
+      roomTypeId: number;
+      roomsFree: number;
+    } | null;
+  }>;
+  /** Send it as `after` for the next page; null on the last */
+  next: number | null;
+  /** Not empty when every hotel is closed to you at once (an unpaid fee, a pause by ZimmerStack): then no hotel is listed */
+  closed: Array<{
+    /** A stable code. NOT_LIVE: you are not live in the programme yet. FEE_UNPAID: your yearly fee is unpaid. SUSPENDED, STOPPED: ZimmerStack has paused you, or the programme. PAUSED: this hotel's calendar is closed to you for a while, after strikes, and reopens by itself. CONNECTION_CLOSED, DISCONNECTED: the hotel's connection to you is closed or ended. A later edition may add a reason: show its sentence */
+    reason: "DISCONNECTED" | "CONNECTION_CLOSED" | "NOT_LIVE" | "FEE_UNPAID" | "SUSPENDED" | "STOPPED" | "PAUSED";
+    /** The same in plain words */
+    sentence: string;
+  }>;
+}
+
+export interface SearchRooms {
+  propertyId: number;
+  /** YYYY-MM-DD, on the hotel's own clock */
+  checkIn: string;
+  /** Exclusive: the day the guest leaves */
+  checkOut: string;
+  nights: number;
+  /** ISO 4217: the hotel's own, and the currency to book in */
+  currency: string;
+  /** Why nothing can be booked through you at this hotel now; empty while it sells */
+  closed: Array<{
+    /** A stable code. NOT_LIVE: you are not live in the programme yet. FEE_UNPAID: your yearly fee is unpaid. SUSPENDED, STOPPED: ZimmerStack has paused you, or the programme. PAUSED: this hotel's calendar is closed to you for a while, after strikes, and reopens by itself. CONNECTION_CLOSED, DISCONNECTED: the hotel's connection to you is closed or ended. A later edition may add a reason: show its sentence */
+    reason: "DISCONNECTED" | "CONNECTION_CLOSED" | "NOT_LIVE" | "FEE_UNPAID" | "SUSPENDED" | "STOPPED" | "PAUSED";
+    /** The same in plain words */
+    sentence: string;
+  }>;
+  /** What can be booked for this stay, cheapest first */
+  offers: Array<{
+    roomTypeId: number;
+    roomTypeName: string;
+    ratePlanId: number;
+    ratePlanName: string;
+    /** What the price includes: EP room only, CP breakfast, MAP two meals, AP all meals; null when the hotel did not say */
+    mealPlan: string | null;
+    /** Rooms of this kind free on every night of the stay. Never sell more */
+    roomsFree: number;
+    /** The stay's total for one room: book at this price */
+    total: string;
+    /** The price of each night, for one room */
+    nightly: Array<{
+      /** YYYY-MM-DD, on the hotel's own clock */
+      date: string;
+      /** A decimal string in the currency's own decimals ("4500.00"), tax inside */
+      price: string;
+    }>;
+    /** The rate plan's cancellation policy as the hotel's own booking page quotes it; null when it has none */
+    cancellation: {
+      name: string;
+      rules: Array<{
+        daysBefore: number;
+        /** Hundredths of a percent: 10000 is a full refund */
+        refundBps: number;
+        label: string;
+      }>;
+    } | null;
+  }>;
+  /** The rate plans with no offer for this stay, each with the first reason */
+  notOffered: Array<{
+    roomTypeId: number;
+    ratePlanId: number;
+    reason: "NO_ROOM_FREE" | "STOP_SELL" | "CLOSED_TO_ARRIVAL" | "CLOSED_TO_DEPARTURE" | "MIN_STAY" | "MAX_STAY" | "NO_PRICE" | "TOO_MANY_GUESTS";
+    /** The first night the reason is about, when it is about one */
+    date: string | null;
+  }>;
+}
+
+export interface SearchClosedDates {
+  propertyId: number;
+  /** YYYY-MM-DD, on the hotel's own clock */
+  from: string;
+  /** Inclusive */
+  to: string;
+  /** Why nothing can be booked through you at this hotel now; empty while it sells. While it is not empty the two lists below are empty: treat every night as closed */
+  closed: Array<{
+    /** A stable code. NOT_LIVE: you are not live in the programme yet. FEE_UNPAID: your yearly fee is unpaid. SUSPENDED, STOPPED: ZimmerStack has paused you, or the programme. PAUSED: this hotel's calendar is closed to you for a while, after strikes, and reopens by itself. CONNECTION_CLOSED, DISCONNECTED: the hotel's connection to you is closed or ended. A later edition may add a reason: show its sentence */
+    reason: "DISCONNECTED" | "CONNECTION_CLOSED" | "NOT_LIVE" | "FEE_UNPAID" | "SUSPENDED" | "STOPPED" | "PAUSED";
+    /** The same in plain words */
+    sentence: string;
+  }>;
+  roomTypes: Array<{
+    roomTypeId: number;
+    /** Nights with no room of this kind free */
+    noRoom: Array<string>;
+  }>;
+  ratePlans: Array<{
+    ratePlanId: number;
+    roomTypeId: number;
+    /** Nights this rate is not sold: stopped by the hotel, or with no price */
+    notSold: Array<string>;
+    /** Nights no stay may begin on */
+    closedToArrival: Array<string>;
+    /** Days no stay may end on */
+    closedToDeparture: Array<string>;
+    /** Nights that ask for a stay of at least this many nights */
+    minStay: Array<{
+      /** YYYY-MM-DD, on the hotel's own clock */
+      date: string;
+      nights: number;
+    }>;
+  }>;
+}
+
+export interface LiveSearchDeclarations {
+  storesNothing: true;
+  cacheMinutes: number;
+  contentOnlyForConnectedHotels: true;
+  guestPaysAtHotel: true;
+}
+
+export interface LiveSearchBookingCreate {
+  /** Your own reservation id; unique per property. A retried POST with the same value returns the same booking while it is live and yours; after a cancel, a new stay needs a new reference (409 EXTERNAL_REFERENCE_REUSED otherwise) */
+  externalReference: string;
+  /** Hotel-local calendar date, YYYY-MM-DD */
+  checkIn: string;
+  /** Exclusive: the checkout day is not a night */
+  checkOut: string;
+  /** ISO 4217; must equal the property's (GET /property) */
+  currency: string;
+  /** Who booked; found or created among the hotel's guests by phone */
+  guest: {
+    /** Full name as the guest typed it */
+    name: string;
+    /** Guest phone, digits with an optional leading + */
+    phone: string & string;
+    /** Guest email, when you have it; we write to it only if the owner switches our confirmation on */
+    email?: string;
+    /** Special requests, shown with the booking wherever the hotel reads it; never sent anywhere */
+    notes?: string;
+  };
+  /** One entry per ROOM; two rooms of the same type are two entries */
+  rooms: Array<{
+    /** ZimmerStack room type id: roomTypes[].id from GET /catalog, never guessed */
+    roomTypeId: number;
+    /** Optional: the plan the guest booked, ratePlans[].id from GET /catalog; must belong to roomTypeId. Decides the meal plan; omitted = room only (EP) */
+    ratePlanId?: number;
+    /** Adults in this room; at most the room type's maxAdults */
+    adults: number;
+    /** Children in this room; default 0; at most the room type's maxChildren, or more while adults and children together are no more than its maxAdults (a bed in a shared dorm: maxChildren only) */
+    children?: number;
+    /** The nightly price YOU charged for this room, MAJOR units (e.g. 4500 or "4500.00"), 1 to 21474836, taxes as you sold them */
+    nightlyRate: number | string;
+  }>;
+  /** How to read nightlyRate at a hotel outside India that has confirmed its tax lines. true (the default): the rate is what the guest paid online; it is split into the hotel's lines and totalAmount does not move, except for a line the hotel collects at the property itself (a city tax per person), which is added and paid at the hotel. false: the rate is as the hotel sells it at its desk; the lines the hotel adds on top are added and totalAmount grows, while lines the hotel keeps inside its prices stay inside. Read totalAmount and taxes in the answer. false is refused with 409 TAXES_NOT_CONFIGURED at a hotel with no confirmed lines (every hotel in India) and with 409 TAXES_INSIDE_RATES at a hotel that adds nothing on top; true, or omitting the field, changes nothing at a hotel with no confirmed lines */
+  nightlyRateIncludesTaxes?: boolean;
+  /** Omit when nothing was collected; an amount above 0 needs the bookings:payments scope */
+  payment?: {
+    /** What you collected so far, MAJOR units; 0 = nothing collected (pay at hotel); never more than the stay's total */
+    amount: number | string;
+    /** How you collected it */
+    method: "ONLINE" | "CARD" | "UPI" | "NETBANKING" | "CASH";
+    /** Your gateway's payment or transaction id */
+    reference?: string;
+  };
+  /** Booking-level remarks for the desk (promo code, source page) */
+  notes?: string;
+  /** Optional: the commission you will charge the hotel for the whole stay, MAJOR units in the booking's currency (e.g. 1455 or "1455.00"), from 0 to the stay's total. Stated: the hotel sees it on the booking as your figure. Not stated: the hotel sees none, and ZimmerStack never works one out. ZimmerStack never collects it */
+  commission?: number | string;
+}
+
+export interface LiveSearchBookingModify {
+  /** The version of the booking you last read (its answer, GET /bookings/{bookingId}, or an api.booking.* webhook) */
+  expectedVersion: string;
+  /** Hotel-local calendar date, YYYY-MM-DD */
+  checkIn: string;
+  /** Exclusive: the checkout day is not a night */
+  checkOut: string;
+  /** Who stays, as it should read now */
+  guest: {
+    /** Full name as the guest typed it */
+    name: string;
+    /** Guest phone, digits with an optional leading + */
+    phone: string & string;
+    /** Guest email, when you have it; we write to it only if the owner switches our confirmation on */
+    email?: string;
+    /** Special requests, shown with the booking wherever the hotel reads it; never sent anywhere */
+    notes?: string;
+  };
+  /** Every room the booking should have now: a room left out is cancelled */
+  rooms: Array<{
+    /** ZimmerStack room type id: roomTypes[].id from GET /catalog, never guessed */
+    roomTypeId: number;
+    /** Optional: the plan the guest booked, ratePlans[].id from GET /catalog; must belong to roomTypeId. Decides the meal plan; omitted = room only (EP) */
+    ratePlanId?: number;
+    /** Adults in this room; at most the room type's maxAdults */
+    adults: number;
+    /** Children in this room; default 0; at most the room type's maxChildren, or more while adults and children together are no more than its maxAdults (a bed in a shared dorm: maxChildren only) */
+    children?: number;
+    /** The nightly price YOU charged for this room, MAJOR units (e.g. 4500 or "4500.00"), 1 to 21474836, taxes as you sold them */
+    nightlyRate: number | string;
+    /** The room of this booking to change (rooms[].bookingRoomId of its answer); leave it out to add a room */
+    bookingRoomId?: number;
+  }>;
+  /** Why, or anything the desk should know; kept on the booking's history */
+  notes?: string;
+  /** Optional: the commission you will charge the hotel for the whole stay, MAJOR units in the booking's currency (e.g. 1455 or "1455.00"), from 0 to the stay's total. Stated: the hotel sees it on the booking as your figure. Not stated: the hotel sees none, and ZimmerStack never works one out. ZimmerStack never collects it. A change is the booking's whole new state: send it again while it holds, because a change that states none clears it */
+  commission?: number | string;
+}
+
+export interface Certification {
+  programme: "BOOKING_SITES" | "LIVE_SEARCH";
+  /** The programme's public name: "For booking sites", "Live search API" */
+  programmeName: string;
+  run: {
+    id: number;
+    /** ISO 8601: only what happened since then is counted */
+    startedAt: string;
+    /** When every check had passed; null until then */
+    passedAt: string | null;
+  } | null;
+  /** True once a run has passed: the certificate stands, whatever is asked afterwards */
+  certified: boolean;
+  /** Every check of this programme, in order. Empty while you have no test hotel */
+  checks: Array<{
+    /** The check's stable id */
+    id: string;
+    /** What is asked, in one line */
+    title: string;
+    /** WAITING: not seen yet. PASSED. FAILED: something we saw rules it out for this run */
+    state: "WAITING" | "PASSED" | "FAILED";
+    /** What we saw in our own record, or what to do next */
+    saw: string;
+  }>;
+  /** The test buttons of this programme */
+  buttons: Array<{
+    /** Send it as event to POST /sandbox/certification/events */
+    id: string;
+    label: string;
+    /** What pressing it does */
+    does: string;
+  }>;
+}
+
+export interface CertificationEvent {
+  /** The id of one of your programme's test buttons, as GET /sandbox/certification lists them (buttons[].id) */
+  event: string;
+}
+
+export interface CertificationEventResult {
+  event: string;
+  /** True when it did what the button says. A button that sends you a message: your test server said yes. hotel-cancels, guest-no-show: your test booking was changed and the event is on its way to your test webhook address */
+  ok: boolean;
+  /** What happened, in one sentence */
+  said: string;
+}
+
 /* ── every operation of the contract: what it takes and what it answers ── */
 
 export interface Operations {
@@ -4361,7 +5525,7 @@ export interface Operations {
   "DELETE /properties/{propertyId}": { path: { propertyId: string | number }; query: { confirm: string }; body: undefined; response: PropertyRemoved };
   /** Your clients (a software partner's company key) */
   "GET /organisations": { path: undefined; query: undefined; body: undefined; response: Organisations };
-  /** Close a client you emptied (a software partner's company key) */
+  /** Remove a client left with no hotel (a software partner's company key) */
   "POST /organisations/{organisationId}/close": { path: { organisationId: string | number }; query: undefined; body: OrganisationClose; response: OrganisationClosed };
   /** The property this key is for */
   "GET /property": { path: undefined; query: undefined; body: undefined; response: Property };
@@ -4393,6 +5557,10 @@ export interface Operations {
   "POST /availability/close": { path: undefined; query: undefined; body: CloseRoomType; response: CloseResult };
   /** Reopen a room type that POST /availability/close closed */
   "POST /availability/reopen": { path: undefined; query: undefined; body: ReopenRoomType; response: CloseResult };
+  /** How this hotel's new dates open */
+  "GET /new-dates": { path: undefined; query: undefined; body: undefined; response: NewDates };
+  /** Switch how this hotel's new dates open */
+  "PUT /new-dates": { path: undefined; query: undefined; body: NewDatesWrite; response: NewDatesSwitched };
   /** Explain this night */
   "GET /explain": { path: undefined; query: { roomTypeId?: number; roomTypeRef?: string; ratePlanId?: number; ratePlanRef?: string; date: string }; body: undefined; response: Explain };
   /** Sandbox: the fault in force on the pretend channel */
@@ -4421,6 +5589,10 @@ export interface Operations {
   "GET /channels": { path: undefined; query: undefined; body: undefined; response: Channels };
   /** Set one channel's price modifier */
   "PUT /channels/{channelId}/modifier": { path: { channelId: string | number }; query: undefined; body: ModifierWrite; response: ModifierResult };
+  /** The room limits one channel holds */
+  "GET /channels/{channelId}/limits": { path: { channelId: string | number }; query: undefined; body: undefined; response: ChannelLimits };
+  /** Set the room limits of one channel */
+  "PUT /channels/{channelId}/limits": { path: { channelId: string | number }; query: undefined; body: ChannelLimitsWrite; response: ChannelLimitsSet };
   /** Send the property's prices to the channels again */
   "POST /rates/resend": { path: undefined; query: undefined; body: undefined; response: RatesResendAccepted };
   /** Full sync of one OTA connection: send that OTA everything again */
@@ -4431,6 +5603,8 @@ export interface Operations {
   "GET /channel-bookings": { path: undefined; query: { since?: string; status?: "CONFIRMED" | "CANCELLED"; limit?: number; cursor?: string }; body: undefined; response: ChannelBookingsList };
   /** One channel booking, the webhook's shape */
   "GET /channel-bookings/{bookingId}": { path: { bookingId: string | number }; query: undefined; body: undefined; response: ChannelBooking };
+  /** Mark an OTA booking's guest a no-show: tell Booking.com, or record it where no report can be sent */
+  "POST /channel-bookings/{bookingId}/no-show": { path: { bookingId: string | number }; query: undefined; body: ChannelBookingNoShow; response: ChannelBookingNoShowResult };
   /** Your company webhook endpoints (a software partner's company key) */
   "GET /webhook-endpoints": { path: undefined; query: undefined; body: undefined; response: WebhookEndpointList };
   /** Create a company webhook endpoint */
@@ -4491,6 +5665,8 @@ export interface Operations {
   "GET /direct-bookings/{bookingId}": { path: { bookingId: string | number }; query: undefined; body: undefined; response: ChannelBooking };
   /** Cancel a website booking and refund it: per its policy, in full, or not at all */
   "POST /direct-bookings/{bookingId}/cancel": { path: { bookingId: string | number }; query: undefined; body: DirectBookingCancel; response: DirectBookingCancelResult };
+  /** Mark a website booking's guest a no-show */
+  "POST /direct-bookings/{bookingId}/no-show": { path: { bookingId: string | number }; query: undefined; body: DirectBookingNoShow; response: DirectBookingNoShowResult };
   /** Simulated OTA bookings on the sandbox, newest first */
   "GET /sandbox/bookings": { path: undefined; query: undefined; body: undefined; response: SandboxBookingsList };
   /** Simulate an OTA booking on the sandbox: the booking, the inventory, the real webhook */
@@ -4515,6 +5691,10 @@ export interface Operations {
   "PUT /properties/{propertyId}/channels/{channelId}/mapping": { path: { propertyId: string | number; channelId: string | number }; query: undefined; body: ChannelMappingWrite; response: ChannelMappingSaved };
   /** Disconnect one OTA connection of a hotel */
   "POST /properties/{propertyId}/channels/{channelId}/disconnect": { path: { propertyId: string | number; channelId: string | number }; query: undefined; body: ChannelDisconnect; response: ChannelDisconnected };
+  /** One Airbnb listing's stay rules: the booking window, the notice, the days between stays and the longest stay */
+  "GET /properties/{propertyId}/channels/{channelId}/listings/{listingId}/stay-rules": { path: { propertyId: string | number; channelId: string | number; listingId: string | number }; query: undefined; body: undefined; response: ListingStayRules };
+  /** Save one Airbnb listing's stay rules (set how far ahead it can be booked) */
+  "PUT /properties/{propertyId}/channels/{channelId}/listings/{listingId}/stay-rules": { path: { propertyId: string | number; channelId: string | number; listingId: string | number }; query: undefined; body: ListingStayRulesWrite; response: ListingStayRulesSaved };
   /** Open the channel console for one hotel (a 15-minute address, shown once) */
   "POST /properties/{propertyId}/channel-console": { path: { propertyId: string | number }; query: undefined; body: undefined; response: ChannelConsole };
   /** Is this hotel ready for your software to be its source of truth? */
@@ -4529,6 +5709,24 @@ export interface Operations {
   "POST /properties/{propertyId}/keys/{keyId}/rotate": { path: { propertyId: string | number; keyId: string | number }; query: undefined; body: undefined; response: HotelKeyRotated };
   /** Revoke a key you made on a hotel */
   "POST /properties/{propertyId}/keys/{keyId}/revoke": { path: { propertyId: string | number; keyId: string | number }; query: undefined; body: HotelKeyRevoke; response: HotelKey };
+  /** Send a booking, its change or its cancellation (a booking site) */
+  "POST /site/bookings": { path: undefined; query: undefined; body: SiteBookingMessage; response: SiteBooking };
+  /** What we hold for one of your reservations (a booking site) */
+  "GET /site/bookings/{reservationNumber}": { path: { reservationNumber: string | number }; query: { hotelCode: string }; body: undefined; response: SiteBooking };
+  /** Would this stay be bookable now? (a booking site) */
+  "POST /site/bookable": { path: undefined; query: undefined; body: SiteBookable; response: SiteBookableAnswer };
+  /** Ask for a hotel's whole calendar again (a booking site) */
+  "POST /site/full-send": { path: undefined; query: undefined; body: SiteFullSend; response: SiteFullSendAccepted };
+  /** The hotels that switched you on (a live-search partner) */
+  "GET /search/hotels": { path: undefined; query: { checkIn?: string; checkOut?: string; adults?: number; children?: number; rooms?: number; onlyAvailable?: "true" | "false"; city?: string; country?: string; lat?: number; lng?: number; radiusKm?: number; limit?: number; after?: number }; body: undefined; response: SearchHotels };
+  /** Price a stay at one hotel (a live-search partner) */
+  "GET /search/hotels/{propertyId}/rooms": { path: { propertyId: string | number }; query: { checkIn: string; checkOut: string; adults?: number; children?: number; rooms?: number }; body: undefined; response: SearchRooms };
+  /** The nights a traveller cannot pick at one hotel (a live-search partner) */
+  "GET /search/hotels/{propertyId}/closed-dates": { path: { propertyId: string | number }; query: { from?: string; to?: string }; body: undefined; response: SearchClosedDates };
+  /** Where your certification stands (a booking site or a live-search partner, test keys only) */
+  "GET /sandbox/certification": { path: undefined; query: undefined; body: undefined; response: Certification };
+  /** Press one certification test button (a booking site or a live-search partner, test keys only) */
+  "POST /sandbox/certification/events": { path: undefined; query: undefined; body: CertificationEvent; response: CertificationEventResult };
 }
 export type OperationKey = keyof Operations;
 
@@ -4555,6 +5753,8 @@ export const OPERATIONS: Record<OperationKey, { idempotent: boolean; bodyRequire
   "PUT /restrictions": { idempotent: true, bodyRequired: true },
   "POST /availability/close": { idempotent: true, bodyRequired: true },
   "POST /availability/reopen": { idempotent: true, bodyRequired: true },
+  "GET /new-dates": { idempotent: false, bodyRequired: false },
+  "PUT /new-dates": { idempotent: true, bodyRequired: true },
   "GET /explain": { idempotent: false, bodyRequired: false },
   "GET /sandbox/faults": { idempotent: false, bodyRequired: false },
   "POST /sandbox/faults": { idempotent: true, bodyRequired: true },
@@ -4569,11 +5769,14 @@ export const OPERATIONS: Record<OperationKey, { idempotent: boolean; bodyRequire
   "GET /requests": { idempotent: false, bodyRequired: false },
   "GET /channels": { idempotent: false, bodyRequired: false },
   "PUT /channels/{channelId}/modifier": { idempotent: true, bodyRequired: true },
+  "GET /channels/{channelId}/limits": { idempotent: false, bodyRequired: false },
+  "PUT /channels/{channelId}/limits": { idempotent: true, bodyRequired: true },
   "POST /rates/resend": { idempotent: true, bodyRequired: false },
   "POST /channels/{channelId}/full-sync": { idempotent: true, bodyRequired: false },
   "POST /full-sync": { idempotent: true, bodyRequired: false },
   "GET /channel-bookings": { idempotent: false, bodyRequired: false },
   "GET /channel-bookings/{bookingId}": { idempotent: false, bodyRequired: false },
+  "POST /channel-bookings/{bookingId}/no-show": { idempotent: true, bodyRequired: false },
   "GET /webhook-endpoints": { idempotent: false, bodyRequired: false },
   "POST /webhook-endpoints": { idempotent: true, bodyRequired: true },
   "GET /webhook-endpoints/{endpointId}": { idempotent: false, bodyRequired: false },
@@ -4604,6 +5807,7 @@ export const OPERATIONS: Record<OperationKey, { idempotent: boolean; bodyRequire
   "GET /direct-bookings": { idempotent: false, bodyRequired: false },
   "GET /direct-bookings/{bookingId}": { idempotent: false, bodyRequired: false },
   "POST /direct-bookings/{bookingId}/cancel": { idempotent: true, bodyRequired: false },
+  "POST /direct-bookings/{bookingId}/no-show": { idempotent: true, bodyRequired: false },
   "GET /sandbox/bookings": { idempotent: false, bodyRequired: false },
   "POST /sandbox/bookings": { idempotent: true, bodyRequired: true },
   "POST /sandbox/bookings/{bookingId}/cancel": { idempotent: true, bodyRequired: false },
@@ -4616,6 +5820,8 @@ export const OPERATIONS: Record<OperationKey, { idempotent: boolean; bodyRequire
   "GET /properties/{propertyId}/channels/{channelId}/mapping": { idempotent: false, bodyRequired: false },
   "PUT /properties/{propertyId}/channels/{channelId}/mapping": { idempotent: true, bodyRequired: true },
   "POST /properties/{propertyId}/channels/{channelId}/disconnect": { idempotent: true, bodyRequired: true },
+  "GET /properties/{propertyId}/channels/{channelId}/listings/{listingId}/stay-rules": { idempotent: false, bodyRequired: false },
+  "PUT /properties/{propertyId}/channels/{channelId}/listings/{listingId}/stay-rules": { idempotent: true, bodyRequired: true },
   "POST /properties/{propertyId}/channel-console": { idempotent: true, bodyRequired: false },
   "GET /readiness": { idempotent: false, bodyRequired: false },
   "POST /go-live": { idempotent: true, bodyRequired: false },
@@ -4623,4 +5829,107 @@ export const OPERATIONS: Record<OperationKey, { idempotent: boolean; bodyRequire
   "POST /properties/{propertyId}/keys": { idempotent: true, bodyRequired: true },
   "POST /properties/{propertyId}/keys/{keyId}/rotate": { idempotent: true, bodyRequired: false },
   "POST /properties/{propertyId}/keys/{keyId}/revoke": { idempotent: true, bodyRequired: true },
+  "POST /site/bookings": { idempotent: false, bodyRequired: true },
+  "GET /site/bookings/{reservationNumber}": { idempotent: false, bodyRequired: false },
+  "POST /site/bookable": { idempotent: false, bodyRequired: true },
+  "POST /site/full-send": { idempotent: false, bodyRequired: true },
+  "GET /search/hotels": { idempotent: false, bodyRequired: false },
+  "GET /search/hotels/{propertyId}/rooms": { idempotent: false, bodyRequired: false },
+  "GET /search/hotels/{propertyId}/closed-dates": { idempotent: false, bodyRequired: false },
+  "GET /sandbox/certification": { idempotent: false, bodyRequired: false },
+  "POST /sandbox/certification/events": { idempotent: false, bodyRequired: true },
 };
+
+/* ── our own two doors for sellers outside the channel manager ── */
+
+/** The two programmes a partner joins: "For booking sites" (we send, the site stores) and the "Live search API" (the partner asks at search time). */
+export const PROGRAMMES = [
+  {
+    "programme": "BOOKING_SITES",
+    "name": "For booking sites",
+    "door": "push"
+  },
+  {
+    "programme": "LIVE_SEARCH",
+    "name": "Live search API",
+    "door": "pull"
+  }
+] as const;
+export type Programme = (typeof PROGRAMMES)[number]["programme"];
+
+/** The operations that belong to a programme, each with the programmes it belongs to. Every other operation belongs to every key. */
+export const PROGRAMME_OPERATIONS: Readonly<Partial<Record<OperationKey, readonly Programme[]>>> = {
+  "POST /site/bookings": [
+    "BOOKING_SITES"
+  ],
+  "GET /site/bookings/{reservationNumber}": [
+    "BOOKING_SITES"
+  ],
+  "POST /site/bookable": [
+    "BOOKING_SITES"
+  ],
+  "POST /site/full-send": [
+    "BOOKING_SITES"
+  ],
+  "GET /search/hotels": [
+    "LIVE_SEARCH"
+  ],
+  "GET /search/hotels/{propertyId}/rooms": [
+    "LIVE_SEARCH"
+  ],
+  "GET /search/hotels/{propertyId}/closed-dates": [
+    "LIVE_SEARCH"
+  ],
+  "GET /sandbox/certification": [
+    "BOOKING_SITES",
+    "LIVE_SEARCH"
+  ],
+  "POST /sandbox/certification/events": [
+    "BOOKING_SITES",
+    "LIVE_SEARCH"
+  ]
+};
+
+/** The three calls ZimmerStack makes to a booking site's own address: each a POST of JSON under the address the site registered. */
+export const SITE_CALLS = [
+  {
+    "call": "test",
+    "method": "POST",
+    "path": "/zimmerstack/test"
+  },
+  {
+    "call": "rooms",
+    "method": "POST",
+    "path": "/zimmerstack/rooms"
+  },
+  {
+    "call": "changes",
+    "method": "POST",
+    "path": "/zimmerstack/changes"
+  }
+] as const;
+export type SiteCallName = (typeof SITE_CALLS)[number]["call"];
+/** What each of those calls carries. */
+export interface SiteCallBodies {
+  test: SiteHotelCall;
+  rooms: SiteHotelCall;
+  changes: SiteChangesCall;
+}
+/** What a booking site's server answers each. */
+export interface SiteCallAnswers {
+  test: SiteOkAnswer;
+  rooms: SiteRoomsAnswer;
+  changes: SiteOkAnswer;
+}
+/** How those calls are signed: as the webhooks are (Standard Webhooks), with one more header that names the call. */
+export const SITE_CALL_SIGNING = {
+  "toleranceSeconds": 300,
+  "secretPrefix": "whsec_",
+  "headers": {
+    "id": "webhook-id",
+    "timestamp": "webhook-timestamp",
+    "signature": "webhook-signature",
+    "idempotencyKey": "idempotency-key",
+    "call": "x-zimmerstack-call"
+  }
+} as const;

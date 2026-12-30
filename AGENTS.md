@@ -94,6 +94,8 @@ hotel gets more, and `zs.limits.get()` says exactly.
 - `property-bookings-day`: 500 bookings, rolling 24 hours, per property (all its keys).
 - `direct-cancels`: 10 cancels, 60 s sliding, per key.
 - `property-direct-cancels-day`: 50 cancels, rolling 24 hours, per property (all its keys).
+- `no-shows`: 10 no-shows, 60 s sliding, per key.
+- `property-no-shows-day`: 100 no-shows, rolling 24 hours, per property (all its keys).
 - `cells-hour`: at least 10,000 changed cells, one clock hour (UTC), per property (all its keys).
 - `cells-day`: at least 30,000 changed cells, rolling 24 hours, per property (all its keys).
 - `vendor-cells-day`: at least 150,000 changed cells, rolling 24 hours, per software vendor (all its hotels).
@@ -210,6 +212,14 @@ hotel gets more, and `zs.limits.get()` says exactly.
   ZimmerStack's record holds and who set it, what the channel manager was last seen holding, and any
   value it refused, in its own words. It reads the channel manager's copy as last seen, never a booking
   site's own screen; `seenAt: null` means "never read back", not "wrong". Never loop it over a calendar.
+- Each night one more date comes onto a hotel's calendar, and the hotel chooses how it opens:
+  `zs.newDates.get()` reads the choice and `zs.newDates.set(true)` makes every new date open closed
+  (0 rooms until a count is written for it); `set(false)` makes it open for sale again. It changes new
+  dates only, never a date already on the calendar, and the hotel's own people can switch it too. Call
+  `set` from a person's choice or a setting of your product, never to close dates that are on sale:
+  that is `zs.availability.close`. A hotel that runs the ZimmerStack PMS also chooses how far ahead
+  its dates open: `zs.newDates.setDaysAhead(500)`, or `365`. That too is the hotel's choice: call it
+  from a person's choice, never on your own.
 
 ## Bookings and events: the webhook is the nudge, the log is the truth
 
@@ -242,6 +252,8 @@ hotel gets more, and `zs.limits.get()` says exactly.
   Copy what you need into your own system when the booking arrives; do not plan to read it back later.
 - `guest.contactWithheld` says why `phone` and `email` are null: `"retention"` is final, `"unavailable"`
   means ask again. Never treat null as "the guest gave none" when it is set.
+- When a hotel removes a guest's details, every read of the booking shows the name "Guest removed", no phone and no email, guest.contactWithheld "removed", and guestDetailsRemovedAt, the instant it was done. The stay and the money stay as they were. No webhook is sent for it: you learn of it on your next read of the booking.
+  Then remove that guest's details from your own copy of the booking too.
 - Every read that returned contact is logged (the key, the partner behind it, when, which bookings) and the hotel's owner sees the list. Read contact only where a person needs it.
 - An endpoint receives phone and email only while its owner has guest contact switched on; it can be switched at any time. A partner's company endpoint starts with it off.
 
@@ -258,8 +270,8 @@ hotel gets more, and `zs.limits.get()` says exactly.
 
 ## Going live, connect links and a hotel's keys (a software partner's company key)
 
-- A hotel you add (`zs.properties.create`) is live from the start. A hotel that let you in by your vendor
-  code is not: until it is, a call that names it answers `ARI_NOT_AUTHORITATIVE`.
+- A hotel you add (`zs.properties.create`) is live from the start. A hotel that joined you through
+  ZimmerStack is not: until it is, a call that names it answers `ARI_NOT_AUTHORITATIVE`.
   `zs.forProperty(id).readiness.get()` answers four checks, each with a sentence and what to do.
 - To send a year first, pass `{ beforeGoLive: true }` on each call: `zs.rates.set(prices, { beforeGoLive: true })`.
   Prices and stay rules sent this way are stored and wait (the answer says `heldUntilGoLive: true`).
@@ -308,6 +320,11 @@ hotel gets more, and `zs.limits.get()` says exactly.
   one full sync an hour, so save the whole matching first.
 - Airbnb matches one listing to one rate plan, one change per request, each about half a minute: the answer says remaining, so send the same body again (with a new x-idempotency-key, or none) until remaining is 0, waiting a few seconds when waiting is true. A disconnect of Airbnb unlinks its listings the same way before it removes the connection: done false, remaining, send it again. The client makes a new idempotency key for every call, so call the same method again with the same
   arguments; never pass one `idempotencyKey` to two of these calls.
+- `zs.connections.listingStayRules(propertyId, channelId, listingId)` and
+  `zs.connections.saveListingStayRules(propertyId, channelId, listingId, changes)`: An Airbnb listing has stay rules of its own, kept on Airbnb: the hours of notice a booking needs, the booking window (how many days ahead a guest may book), the days kept free between two stays and the longest stay. GET /properties/{propertyId}/channels/{channelId}/listings/{listingId}/stay-rules reads them again and answers the choices beside them. listingId is otaRoom.code of the listing's line in the mapping read, and the listing must be matched to a room of the hotel in the path. PUT the same address with changes: only the fields to change, each with from (what your read gave) and to. A value that changed since your read is 409 LISTING_CHANGED with what the listing holds now in data.details.stayRules, and nothing is sent. A save that holds what the listing already has answers changed: false and sends nothing. The booking window is one of choices.daysAhead, 365 days at most. No limit (-1) is read and never set: Airbnb would then sell dates past the calendar ZimmerStack sends. A listing that holds no limit keeps it until you send another value. A save sends no price, stay rule or room count of the hotel. Only an Airbnb connection has listings. While changing a listing through ZimmerStack is switched off, mayChange reads false and a PUT is 409 CHANNEL_NOT_AVAILABLE with details.reason changes_switched_off; reading works.
+  With the package a value that changed on Airbnb since the read throws a `ZimmerStackError` with the code
+  `LISTING_CHANGED`: show the person `err.details.stayRules`, then save again. Never send `daysAhead: -1`,
+  and never offer it on a screen.
 - `zs.connections.disconnect(propertyId, channelId, confirm)` removes ONE booking site's connection. POST /properties/{propertyId}/channels/{channelId}/disconnect with confirm set to the booking site's brand word (confirmWord of the mapping read; MakeMyTrip or Goibibo for that connection). The connection is paused, then removed from the channel manager: the booking site stops receiving prices, availability and bookings stop reaching you from it. It does not close the hotel's listing: what the booking site shows from then on is managed in its extranet, so close or update it there. A wrong word is 422 CONFIRMATION_MISMATCH with the right one in data.details.expected, and nothing is changed. To connect it again, make a new connect link. With the package a wrong word throws a
   `ZimmerStackError` with the code `CONFIRMATION_MISMATCH` and the right word in `err.details.expected`. Make
   it a deliberate button a person presses, with the booking site's name on it: never automatic, never in
@@ -315,8 +332,8 @@ hotel gets more, and `zs.limits.get()` says exactly.
 - `zs.connections.openConsole(propertyId)`: POST /properties/{propertyId}/channel-console answers the address of the channel console for that one hotel: every connection, its settings, its mapping and its messages, as the partner portal's Channel console shows it. Open it in a browser or an iframe. The address works once, for the time expiresInSeconds says (15 minutes), and is in this answer only: a replay of the request (the same x-idempotency-key) answers url: null, so ask again for each session. Never store it or send it to anyone outside your team: whoever opens it acts on the hotel's connections. No body. The `url` is also null when the client itself sent the request again after a
   lost answer. Hand it straight to the browser of the person who asked: never put it in a database, a
   log, an email or a chat. `shownOnce` is for a value you keep, and does not take this answer.
-- A saved matching, a disconnect and each console session are on the hotel's activity log and in our audit, naming your company and the key that asked.
-- What the API refuses, as `err.code`: 404 PROPERTY_NOT_FOUND (not a hotel this key may act on) · 404 CHANNEL_NOT_FOUND (no such connection on this hotel) · 409 LIVE_KEY_REQUIRED · 409 CHANNEL_NOT_AVAILABLE (details.reason not_in_your_access, not_matched_here: a booking site our matching does not cover, use the console; switched_off; test_account) · 409 CHANNEL_MANAGER_DISABLED (the hotel is not on the channel manager) · 409 PROPERTY_UNAVAILABLE (the hotel's service is paused or has ended) · 400 VALIDATION (data.details.problems) · 422 CONFIRMATION_MISMATCH · 502 CHANNEL_MANAGER_ERROR (the channel manager or the booking site refused or did not answer; nothing was changed; never kept under an idempotency key, so the retry runs).
+- A saved matching, saved stay rules of a listing, a disconnect and each console session are on the hotel's activity log and in our audit, naming your company and the key that asked.
+- What the API refuses, as `err.code`: 404 PROPERTY_NOT_FOUND (not a hotel this key may act on) · 404 CHANNEL_NOT_FOUND (no such connection on this hotel) · 409 LIVE_KEY_REQUIRED · 409 CHANNEL_NOT_AVAILABLE (details.reason not_in_your_access, not_matched_here: a booking site our matching does not cover, use the console; switched_off; test_account) · 409 CHANNEL_MANAGER_DISABLED (the hotel is not on the channel manager) · 409 PROPERTY_UNAVAILABLE (the hotel's service is paused or has ended) · 400 VALIDATION (data.details.problems) · 422 CONFIRMATION_MISMATCH · 502 CHANNEL_MANAGER_ERROR (the channel manager or the booking site refused or did not answer; nothing was changed; never kept under an idempotency key, so the retry runs). A listing's stay rules add: 404 LISTING_NOT_FOUND (no such listing matched to this hotel on this connection; details.reason no_longer_listed when Airbnb dropped it) · 409 LISTING_CHANGED · 409 CHANNEL_NOT_AVAILABLE with details.reason no_listings (not an Airbnb connection), changes_switched_off, not_available_yet or stay_rules_incomplete · 429 RATE_LIMITED with data.scope listing-busy (another change is still going to Airbnb on this login: wait Retry-After).
 
 ## Billing, support and status (a software partner's company key)
 
@@ -366,7 +383,8 @@ hotel gets more, and `zs.limits.get()` says exactly.
   the partner portal; only the account's owner or an Admin is offered that tick box. None of the calls
   names a hotel with `forProperty`.
 - `zs.properties.create({ name, owner, address, roomTypes })` adds a hotel and answers with its `id`:
-  act on it with `zs.forProperty(id)`. The owner gets the sign-in details by email, never the caller.
+  act on it with `zs.forProperty(id)`. The partner hands the owner their sign-in details from the
+  partner portal (or turns the welcome email on in its Settings); the caller never gets them.
   It joins the partner's monthly invoice. With a `zsk_test_` key the same call makes a sandbox, which
   is never billed. A partner may add 20 hotels an hour.
 - After adding: a hotel added with its room types is put on the channel manager when its billing
@@ -383,21 +401,59 @@ hotel gets more, and `zs.limits.get()` says exactly.
   new name in `confirm`.
 - `zs.properties.delete(propertyId, { confirm })` (also `zs.properties.remove`) removes a hotel the
   partner added, FOR GOOD: its booking sites are disconnected, its rate plans and then its room types
-  are removed from the channel manager, the hotel is closed and it comes off the invoice from the next
-  1st. `confirm` is the hotel's exact name from `zs.properties.list()`. There is no undo, and a
-  removed hotel cannot be added again by API.
+  are removed from the channel manager, the hotel is removed and it comes off the invoice from the next
+  1st. `confirm` is the hotel's exact name from `zs.properties.list()`. There is no undo.
+  Adding the hotel again makes a new hotel. The removed one's data does not come back and is still erased on its date.
+- A client goes with its last hotel: when you remove that hotel the client is removed too, its sign-ins stop the same day and it leaves your lists. A client with something else on its account that is not yours to end stays, and you are told so. Before the call, tell the person when the hotel is its client's last one
+  (`liveHotels` is 1 on `zs.organisations.list()`): the client's owner and staff can no longer sign in
+  after it. After the call, read `organisation` in the answer. `closed: true` with `liveHotels: 0`
+  means the client went (in the API's names a removed client reads closed) and
+  `organisation.dataState` says until when its data is held: take the client off the application's own
+  lists, and never call `zs.organisations.close` after it. `closed: false` with `liveHotels: 0`
+  means the client stays, and its row on `zs.organisations.list()` says what to do. `closable: true`:
+  its removal could not run just then, so a person may remove it with `zs.organisations.close`.
+  `closable: false`: something else runs on its account, so ZimmerStack closes it for the partner. Tell
+  the person to write to support, and stop. A `close` that is refused says why in the error's
+  `details.reason`. A `delete` sent again changes nothing, so it never removes a client.
+- `zs.organisations.list()` names the clients the partner has today, each with the `id` that
+  `zs.properties.create({ organisationId, ... })` takes for that client's next hotel. A client the
+  partner removed is not on it. `zs.organisations.close(organisationId, { confirm })` is only for a
+  client that was left open with no hotel, when a person chose to remove it: never in a loop, and
+  never to tidy up after a removal.
+- Until a removed client's data is erased, adding a hotel with the same owner's email brings the same client back: its sign-ins work again and its erase is called off. Its removed hotels do not come back and are still erased on their dates. With `zs.properties.create` the answer's `organisationId` is then the id
+  the client had: match it to the client the application already knows, and never make a second one.
+  `PROPERTY_BUSY` on that call, with a message that says the client's data is being erased: call
+  again after `retryAfterSeconds`, and the hotel is added as a new client.
 - Call `delete` only when a person chose to remove that one hotel on a screen, after typing or
   confirming its name. Never from a loop, a timer, a sync job, a "reset", a cleanup or a test against
   a live key, and never to fix a hotel that looks wrong. A partner may remove
   10 hotels a day.
 - The answer's `channelManager.state` is `REMOVED`, or `RETRYING` when one step is still finishing:
   that is success, ZimmerStack retries it, do not call again in a loop. `PROPERTY_NOT_REMOVABLE` means
-  this key may not remove that hotel (its owner let the partner in, or it uses more than the channel
+  this key may not remove that hotel (you did not add it, or it uses more than the channel
   manager): show the message and stop.
+- The answer's `dataState` says where the removed hotel's data stands: `HELD` until the end of the day
+  `heldUntil` names, then `ERASED`. That day can move, and it is null while none can be given (a legal
+  hold, for one), so read it when you show it: the same `delete` sent again answers it
+  (`replay: true`). `property.data.erased` tells your endpoint when the data is gone, if it lists the
+  type. Downloading the data, erasing it sooner and asking for more time are a person's, in the partner
+  portal: no call does them.
+- Delete your own copies of the hotel's guest data within 30 days of your access ending, unless the hotel is still your customer and wants them kept.
 - Both calls take longer than the others (a removal disconnects the booking sites one after another),
   so the client waits up to 95 seconds for them whatever `timeoutMs` is. If `delete` ends in
   `TIMEOUT` or `NETWORK_ERROR`, the person may press Remove again: a hotel already gone answers
   `replay: true`, one still being removed answers `PROPERTY_BUSY`. Never retry it in a loop.
+
+## A room limit for one booking site
+
+- `zs.channels.setLimits(channelId, limits)` takes the channel's WHOLE list of room limits: a limit left
+  out is removed, and `[]` removes them all. Always read `zs.channels.limits(channelId)` first and send
+  back what should stay. Never build the list from memory, a cache or a default.
+- A limit changes what ONE booking site is shown (`at-most`: no more than that many rooms of a room type
+  at a time; `hold-back`: the rooms free less that many). It changes no room count of the hotel and no
+  other channel. To close a room type everywhere use `zs.availability.close`, not a limit.
+- Call it only when a person saved that setting on a screen, never from a loop or a timer. `held: true`
+  in the answer means the channel manager holds the limit; show a limit that is not held as not in force.
 
 ## A channel's price modifier
 
@@ -451,6 +507,30 @@ hotel gets more, and `zs.limits.get()` says exactly.
   checked out, a no-show) goes to the hotel's desk; do not retry it. `replay: true` means it was
   already cancelled and no money moved. Your own cancel comes back as `direct.booking.cancelled`
   ("Cancelled by the hotel"): match it on the booking id and treat it as already applied.
+
+## A no-show: the guest did not arrive
+
+- `zs.channelBookings.noShow(bookingId, { waiveFees, reason })` is for an OTA's booking at a hotel run
+  by your software; `zs.directBookings.noShow(bookingId, { reason })` is for a website booking. Both need
+  `ari:write` and that family's read scope, and both work only from the arrival day on the hotel's own
+  clock, while the booking is UPCOMING. Call them from a person's own no-show button or from your night
+  audit's own no-show step, once per booking; never to free a room for another reason. There is no undo
+  by API.
+- Read `noShow` in the OTA answer; do not assume. `outcome: "REPORTED"`: Booking.com was told with the
+  fee waived, the booking is still UPCOMING and its nights are still taken; Booking.com's own cancellation
+  follows as `channel.booking.cancelled`, and that is when the room is free. `outcome: "CLOSED"`: the
+  no-show is recorded in ZimmerStack, the stay is NOSHOW, its nights are on sale again on every channel
+  and no event follows. `bookingSiteTold: false` means that booking site heard nothing from us: tell the
+  person to mark it in that site's own extranet where it asks.
+- A no-show gives the nights back by itself, as a cancellation does. Free the room in your own calendar
+  and do not add it a second time; if you push absolute counts, mark the no-show first and push after.
+- `NO_SHOW_NOT_AVAILABLE` is not a failure to retry: `details.reason` says why the booking stands
+  (`TOO_EARLY`, `IN_PMS`, `REFUSED_BY_BOOKING_SITE`, …). Show the message to the person. After
+  `TOO_EARLY`, the call on the arrival day is a NEW call: a retry under the old idempotency key replays
+  the stored refusal for 7 days. `replay: true` means the no-show was already there and nothing ran.
+- A website booking's no-show comes back to you as `direct.booking.modified`: treat it as already
+  applied. The booking is not cancelled and no money moves; a refund is the hotel's own decision
+  (`zs.directBookings.cancel` no longer applies to it: BOOKING_NOT_CANCELLABLE).
 
 ## Errors
 

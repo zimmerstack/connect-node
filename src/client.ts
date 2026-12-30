@@ -19,12 +19,16 @@ import {
   type Catalog,
   type CatalogDeleteResult,
   type CatalogUpsertResult,
+  type Certification,
+  type CertificationEventResult,
   type ChannelBooking,
   type ChannelConsole,
   type ChannelDisconnected,
   type ChannelMapping,
   type ChannelMappingSaved,
   type ChannelMappingWrite,
+  type ChannelBookingNoShow,
+  type ChannelBookingNoShowResult,
   type CloseResult,
   type CloseRoomType,
   type ConnectLink,
@@ -33,19 +37,31 @@ import {
   type ConnectLinkList,
   type DirectBookingCancel,
   type DirectBookingCancelResult,
+  type DirectBookingNoShow,
+  type DirectBookingNoShowResult,
   type EventsList,
   type Explain,
   type FullSyncResult,
   type GoLiveResult,
   type HotelKey,
   type HotelKeyCreate,
+  type ChannelLimits,
+  type ChannelLimitsSet,
+  type ChannelLimitsWrite,
   type HotelKeyCreated,
   type HotelKeyList,
   type HotelKeyRevoke,
   type HotelKeyRotated,
   type Limits,
+  type ListingStayRules,
+  type ListingStayRulesSaved,
+  type ListingStayRulesWrite,
+  type LiveSearchBookingCreate,
+  type LiveSearchBookingModify,
   type LoggedEvent,
   type ModifierResult,
+  type NewDates,
+  type NewDatesSwitched,
   type OperationKey,
   type Operations,
   type PropertyChange,
@@ -72,6 +88,14 @@ import {
   type SandboxNoShow,
   type SandboxSyncEvent,
   type SandboxSyncEventView,
+  type SearchClosedDates,
+  type SearchHotels,
+  type SearchRooms,
+  type SiteBookable,
+  type SiteBookableAnswer,
+  type SiteBooking,
+  type SiteBookingMessage,
+  type SiteFullSendAccepted,
   type Status,
   type SupportTicket,
   type SupportTicketCreate,
@@ -178,6 +202,16 @@ export interface ReadOptions {
   beforeGoLive?: boolean;
 }
 
+/**
+ * Per-call options of the two doors for outside sellers (`zs.site.*`, `zs.search.*`) and of the certification
+ * calls. They take no idempotency key (the routes keep none) and no `beforeGoLive` (no hotel header is sent).
+ */
+export interface DoorOptions {
+  signal?: AbortSignal;
+  /** The longest this call is held open for a budget, in seconds; the client's `maxWaitSeconds` when left out. */
+  maxWaitSeconds?: number;
+}
+
 /** The header a company key sends with what it writes ahead of go-live (`beforeGoLive: true` on a call). */
 export const BEFORE_GO_LIVE_HEADER = "x-zs-before-go-live";
 
@@ -271,8 +305,30 @@ const CATALOG_TTL_MS = 10 * 60_000;
  */
 export const KEYED_WRITES: ReadonlySet<string> = new Set(["POST /bookings/{bookingId}/cancel", "POST /bookings/{bookingId}/modify", "POST /bookings/{bookingId}/payments", "POST /sandbox/bookings/{bookingId}/cancel", "POST /sandbox/bookings/{bookingId}/modify"]);
 
-/** Routes about the partner's own company: they read no X-ZS-Property, so the client sends none. */
-const COMPANY_ROUTES = ["/webhook-endpoints", "/connect-links", "/billing", "/support-tickets"] as const;
+/**
+ * Routes about the partner's own company: they read no X-ZS-Property, so the client sends none. The last three
+ * are our own two doors for outside sellers and their certification: a booking site names its hotel by its own
+ * code in the message, a live-search partner by the hotel's id in the address.
+ */
+const COMPANY_ROUTES = ["/webhook-endpoints", "/connect-links", "/billing", "/support-tickets", "/site", "/search", "/sandbox/certification"] as const;
+
+/**
+ * The hotel a call of one of the two doors is about, though it sends no hotel header: a booking site's own code
+ * for it (in the body, or in the query of a read), or the hotel's id in a search's address. Each such hotel has
+ * its own queue of writes and its own pace, as a hotel named in X-ZS-Property has: a budget of one hotel's
+ * connection (bookings a minute, one full send an hour, searches a minute) never holds up another hotel's calls.
+ */
+function doorHotel(template: string, args: { path?: Record<string, string | number>; query?: Record<string, unknown>; body?: unknown }): string {
+  if (template.startsWith("/site/")) {
+    const code = (args.body as { hotelCode?: unknown } | undefined)?.hotelCode ?? args.query?.hotelCode;
+    return typeof code === "string" && code !== "" ? `site:${code}` : "";
+  }
+  if (template.startsWith("/search/hotels/")) {
+    const id = args.path?.propertyId;
+    return id === undefined ? "" : `search:${id}`;
+  }
+  return "";
+}
 
 /** The three writes that name cells: the `cells` budget counts every night of every row they carry. */
 const CELL_WRITES: ReadonlySet<string> = new Set(["PUT /availability", "PUT /rates", "PUT /restrictions"]);
@@ -301,8 +357,14 @@ const PER_CHANNEL_BUDGETS = ["full-sync-hour"] as const;
  * still accepted while they are used up (the safety lane), and only the server can tell which write that
  * is. So the client never holds a write back for one of these: it sends, and reports what the API answers.
  * The per-channel budgets above are never held back either, for their own reason.
+ *
+ * So are the two budgets that count a seller's bookings at one hotel (a booking site's messages, a live-search
+ * partner's new bookings): a CANCELLATION is never counted against them and always passes, and a booking
+ * site's cancellation travels on the same operation as its new bookings. A refusal for one of them must never
+ * make the client hold a cancellation back, so it is not remembered: the refused message waits out its own
+ * Retry-After and no other.
  */
-const NEVER_HELD_BACK: ReadonlySet<string> = new Set(["cells-hour", "cells-day", "vendor-cells-day", "shield-pause", "shield-lane", ...PER_CHANNEL_BUDGETS]);
+const NEVER_HELD_BACK: ReadonlySet<string> = new Set(["cells-hour", "cells-day", "vendor-cells-day", "shield-pause", "shield-lane", "connection-bookings", "connection-new-bookings-day", ...PER_CHANNEL_BUDGETS]);
 /** A wait this long or shorter is the pace of a minute's budget: always waited out, whatever `maxWaitSeconds` says. */
 const SHORT_WAIT_MS = 65_000;
 
@@ -981,7 +1043,7 @@ export class ZimmerStack {
       body,
       write: method !== "GET",
       resendable: method === "GET" || keyed,
-      hotel: hotel ? String(hotel) : "",
+      hotel: hotel ? String(hotel) : doorHotel(template, args),
       cells: CELL_WRITES.has(operation) ? cellsOf((args.body as { updates?: ReadonlyArray<{ dateFrom: string; dateTo: string }> } | undefined)?.updates ?? []) : 0,
       maxWaitSeconds: args.maxWaitSeconds,
       signal: args.signal,
@@ -1036,14 +1098,22 @@ export class ZimmerStack {
      * Add a hotel. Only a software partner's COMPANY key that holds the scope properties:write can; tick
      * "Also add and remove hotels" when you make the key in the partner portal. A hotel's own key is refused.
      *
-     * The answer's `id` is the hotel: act on it with `zs.forProperty(id)`. Its owner gets the sign-in details
-     * by email, unless you turned that email off in the partner portal's Settings (then you hand them over from
-     * the portal); they are never sent to your software. `billing.state` says whether it is on your invoice yet, and
+     * The answer's `id` is the hotel: act on it with `zs.forProperty(id)`. You hand its owner the sign-in
+     * details from the partner portal, unless you turned the welcome email on in its Settings (then ZimmerStack
+     * emails them); they are never sent to your software. `billing.state` says whether it is on your invoice yet, and
      * `channelManager` turns true with your first `roomTypes.save` or `catalog.upsertRoomTypes` for it.
      *
      * With a test key (zsk_test_) the same call makes a sandbox instead: a practice hotel no booking site
      * sees, never billed. Safe to retry: the same `idempotencyKey` answers with the same hotel and
      * `replay: true`, and never makes a second one.
+     *
+     * THE SAME OWNER AGAIN. Until the data of a client you removed is erased, adding a hotel with its owner's
+     * email makes no new client: the same client comes back. The answer's `organisationId` is the id the client
+     * had, its owner and staff sign in again and its erase is called off. Only the client comes back: the hotels
+     * you removed stay removed and are still erased on their own days, and this hotel is a new one. Save
+     * `organisationId` beside the hotel's id, and match it to the client you already know. While that client's
+     * data is being erased the call is refused with PROPERTY_BUSY (`retryable`; `retryAfterSeconds` says how
+     * long): call again then, and the hotel is added as a new client.
      *
      * @example
      * const hotel = await zs.properties.create({
@@ -1068,7 +1138,7 @@ export class ZimmerStack {
      * the name of its listing on a booking site.
      *
      * The answer is the hotel with its `address` and `changed`: the fields whose stored value moved. An empty
-     * `changed` means everything you sent was already stored. A hotel whose owner let you in is refused with
+     * `changed` means everything you sent was already stored. A hotel you did not add is refused with
      * PROPERTY_NOT_CHANGEABLE: its owner changes it. With a test key it changes one of your sandboxes, whose
      * name keeps its ending, "(sandbox)". Safe to retry: the call carries an idempotency key.
      *
@@ -1094,19 +1164,33 @@ export class ZimmerStack {
      * One call takes that one hotel off ZimmerStack, in this order: its booking sites are disconnected, its
      * rate plans are removed from the channel manager, then its room types, then the hotel is removed from its
      * client's account and no key reaches it. It comes off your invoice from the next 1st; the month already
-     * billed is not refunded. Bookings already made stay with the booking sites and the hotel. Its client is
-     * never touched: the client's account, its sign-ins and its other hotels stay, even when this was its last
-     * hotel (`organisation.liveHotels` in the answer). Closing a client is `zs.organisations.close`.
+     * billed is not refunded. Bookings already made stay with the booking sites and the hotel. The client's
+     * other hotels are not touched.
      *
-     * THERE IS NO UNDO. Call it when a person chose to remove that hotel; never from a loop, a timer or a
-     * sync job. `confirm` is the hotel's exact name, as `zs.properties.list()` prints it, so a wrong id never
-     * removes a hotel. Move the hotel's booking sites to its next channel manager first, so it keeps selling.
+     * A CLIENT GOES WITH ITS LAST HOTEL. When this was the client's last hotel, the client is removed in the
+     * same call: the subscription you pay for is cancelled, its apps close and its owner's and staff's sign-ins
+     * stop. Tell the person so before the call (`liveHotels` is 1 on `zs.organisations.list()`). Then read
+     * `organisation` in the answer. `closed: true` with `liveHotels: 0`: the client went (in the API's names a
+     * removed client reads closed), `organisation.dataState` says until when its data is held, it is no longer
+     * on `zs.organisations.list()`, and no `zs.organisations.close` is needed. `closed: false` with
+     * `liveHotels: 0`: the client stays, for one of two reasons. Read the client's row on
+     * `zs.organisations.list()` to tell which. `closable: true`: its removal could not run just then, so remove
+     * it with `zs.organisations.close`. `closable: false`: something else runs on its account, like a
+     * restaurant or a second subscription, so ZimmerStack closes it for you: write to support.
+     *
+     * THERE IS NO UNDO for the hotel. Call it when a person chose to remove that hotel; never from a loop, a
+     * timer or a sync job. `confirm` is the hotel's exact name, as `zs.properties.list()` prints it, so a wrong
+     * id never removes a hotel. Move the hotel's booking sites to its next channel manager first, so it keeps
+     * selling. A removed client can come back: `zs.properties.create` with the same owner's email, until its
+     * data is erased. The removed hotel does not come back with it.
      *
      * The answer: `channelManager.state` is REMOVED when nothing is left on the channel manager, or
-     * RETRYING when the hotel is closed and off your bill but one step there is still finishing (ZimmerStack
-     * retries it; you do nothing). Calling it again later answers `replay: true`. A hotel you did not add,
-     * or one that uses more than the channel manager, is refused with PROPERTY_NOT_REMOVABLE and who can do
-     * it. With a test key it deletes a sandbox.
+     * RETRYING when the hotel is removed and off your bill but one step there is still finishing (ZimmerStack
+     * retries it; you do nothing). `dataState` says what happens to the hotel's data: HELD until the end of the day
+     * `heldUntil` names, then ERASED. Calling it again later answers `replay: true` with where the data stands
+     * then; a repeat changes nothing, so it never removes a client. A hotel you did not add, or one that uses
+     * more than the channel manager, is refused with PROPERTY_NOT_REMOVABLE and who can do it. With a test key
+     * it deletes a sandbox, at once.
      *
      * @example
      * const { properties } = await zs.properties.list();
@@ -1119,27 +1203,45 @@ export class ZimmerStack {
   };
 
   /**
-   * Your clients: the accounts your company added and pays for (a company key with properties:write).
+   * Your clients: the accounts your company added and has today (a company key with properties:write).
    * `list` names each one's id, which `zs.properties.create({ organisationId, ... })` takes to add that client's
-   * next hotel instead of making a new client. `close` closes a client once none of its hotels is left.
+   * next hotel instead of making a new client. A client goes with its last hotel (`zs.properties.delete`), so
+   * `close` is only for a client that was left open with no hotel.
    */
   readonly organisations = {
     /**
-     * The clients you added and pay for, and those you closed yourself: id, name, status (ACTIVE or CLOSED),
-     * liveHotels, and whether each may be closed (`closable`) or re-opened by adding a hotel (`reopenable`).
-     * A test key's sandboxes are never clients: with a test key the list is empty.
+     * The clients you added and have today: id, name, status (ACTIVE or CLOSED), liveHotels, `closable` and
+     * `dataState`. A client you removed, with its last hotel or with `close`, is not listed: read what happened
+     * to it in the answer of the removal. It comes back when you add a hotel with its owner's email, until its
+     * data is erased. CLOSED is a client ZimmerStack closed (our team, or an unpaid bill), with where its data
+     * stands in `dataState`; only ZimmerStack opens it again. `closable` is true for a client that was left open
+     * with no hotel: remove it with `close`. An ACTIVE client with no hotel and `closable: false` is not yours
+     * to remove: ZimmerStack closes it for you, so write to support. `reopenable` is always false, and stays
+     * only so that code that reads it keeps working. A test key's sandboxes are never clients: with a test key
+     * the list is empty.
      */
     list: (options: { signal?: AbortSignal } = {}): Promise<Organisations> => this.request("GET /organisations", { ...options }),
     /**
-     * Close a client YOU ADDED, once none of its hotels is left. THERE IS NO UNDO from here: the subscription
-     * you pay for is cancelled and nobody signs in to the client's account any more. Nothing is deleted, and
-     * adding a hotel to it later (`zs.properties.create({ organisationId, ... })`) re-opens it. `confirm` is the
-     * client's exact name, as `zs.organisations.list()` prints it. Refused with ORGANISATION_HAS_HOTELS while it
-     * still has a hotel.
+     * Remove a client YOU ADDED that was left open with no hotel. Most clients never need it: a client goes
+     * with its last hotel, inside `zs.properties.delete`. This is for a client emptied before that rule, or one
+     * whose removal could not run with its last hotel's (`closable: true` on `zs.organisations.list()`). Call
+     * it when a person chose to remove that client; never from a loop or a clean-up job.
+     *
+     * The subscription you pay for is cancelled and the client's apps close, its sign-ins with them. The data
+     * of the account and of its hotels is held, then erased: `dataState.heldUntil` in the answer is the last
+     * day it is held. Until the erase, adding a hotel for the same owner (`zs.properties.create`, with the
+     * owner's email or the client's `organisationId`) brings the client back; after it, the `organisationId` is
+     * refused with ORGANISATION_ERASED and the owner's email makes a new client. `confirm` is the client's
+     * exact name, as `zs.organisations.list()` prints it. Refused with ORGANISATION_HAS_HOTELS while it still
+     * has a hotel: remove them, and the client goes with the last one. Refused with ORGANISATION_NOT_CLOSABLE
+     * when it is not yours to remove: the error's `details.reason` says why (NOT_BILLED_TO_YOU or
+     * OTHER_PRODUCTS), and ZimmerStack closes it for you, so write to support. Called again, or for a client
+     * that already went with its last hotel, it answers `replay: true` and changes nothing.
      *
      * @example
+     * // A person chose to remove a client that was left open with no hotel.
      * const { organisations } = await zs.organisations.list();
-     * const empty = organisations.find((o) => o.closable);
+     * const empty = organisations.find((o) => o.id === 421 && o.closable);
      * if (empty) await zs.organisations.close(empty.id, { confirm: empty.name });
      */
     close: (organisationId: number, options: { confirm: string; signal?: AbortSignal }): Promise<OrganisationClosed> => {
@@ -1148,7 +1250,7 @@ export class ZimmerStack {
       }
       const confirm = typeof options?.confirm === "string" ? options.confirm.trim() : "";
       if (!confirm) {
-        throw new ZimmerStackUsageError("zs.organisations.close needs { confirm: <the client's exact name> }, as zs.organisations.list() prints it. Closing a client is asked for by name.");
+        throw new ZimmerStackUsageError("zs.organisations.close needs { confirm: <the client's exact name> }, as zs.organisations.list() prints it. It removes the client, so the name is asked for.");
       }
       return this.request("POST /organisations/{organisationId}/close", { path: { organisationId }, body: { confirm }, signal: options.signal });
     },
@@ -1377,7 +1479,7 @@ export class ZimmerStack {
     revoke: (linkId: string, options?: WriteOptions): Promise<ConnectLink> => this.request("POST /connect-links/{linkId}/revoke", { path: { linkId }, ...options }),
   };
 
-  /* ── a hotel's OTA connections: re-map, disconnect, the channel console (company key, scope channels:connect) ── */
+  /* ── a hotel's OTA connections: re-map, an Airbnb listing's stay rules, disconnect, the channel console (company key, scope channels:connect) ── */
 
   readonly connections = {
     /**
@@ -1425,6 +1527,47 @@ export class ZimmerStack {
      */
     saveMapping: (propertyId: number, channelId: string, lines: ChannelMappingWrite["lines"], options?: WriteOptions): Promise<ChannelMappingSaved> =>
       this.request("PUT /properties/{propertyId}/channels/{channelId}/mapping", { path: { propertyId, channelId }, body: { lines }, ...options }),
+    /**
+     * One Airbnb listing's stay rules, as Airbnb holds them now: the notice a booking needs (`noticeHours`),
+     * the booking window (`daysAhead`: how many days ahead a guest may book), the days kept free between two
+     * stays (`daysBetweenStays`), the longest stay (`longestStay`), and for three of them whether a request
+     * outside the rule may still be sent to the host. `choices` lists what a save may send for each, and
+     * `mayChange` says whether a save is open on this listing now.
+     *
+     * `listingId` is the listing's id on Airbnb: `otaRoom.code` of its line in `mapping()`. The listing must
+     * be matched to a room of the hotel in `propertyId`: on a login that serves several hotels, ask for each
+     * listing under its own hotel. `daysAhead: -1` means no limit: Airbnb then sells up to 24 months ahead.
+     * It is read here and never set.
+     *
+     * A company key with the scope channels:connect, a LIVE key only, and an Airbnb connection only.
+     *
+     * @example
+     * const mapping = await zs.connections.mapping(61, channelId);
+     * const listingId = mapping.lines.find((line) => line.ratePlanId !== null)!.otaRoom.code;
+     * const { stayRules, choices } = await zs.connections.listingStayRules(61, channelId, listingId);
+     * console.log("Guests can book", stayRules.daysAhead, "days ahead; a save may send", choices.daysAhead);
+     */
+    listingStayRules: (propertyId: number, channelId: string, listingId: string, options?: ReadOptions): Promise<ListingStayRules> =>
+      this.request("GET /properties/{propertyId}/channels/{channelId}/listings/{listingId}/stay-rules", { path: { propertyId, channelId, listingId }, ...options }),
+    /**
+     * Save one Airbnb listing's stay rules. `changes` names only the fields to change, each with `from` (the
+     * value `listingStayRules()` gave) and `to` (the new value, one of its `choices`). A field left out keeps
+     * what the listing holds. A save that changes nothing answers `changed: false` and sends nothing.
+     *
+     * The booking window takes one of `choices.daysAhead`, 365 days at most. No limit (-1) is never set
+     * through ZimmerStack: it throws a ZimmerStackError with code VALIDATION. When a value changed on Airbnb
+     * after you read it, the save throws LISTING_CHANGED and nothing is sent: `details.fields` names the
+     * fields and `details.stayRules` is what the listing holds now, so show that to the person and save
+     * again. It sends no price and no room count, and no full sync is needed after it.
+     *
+     * @example
+     * const { stayRules } = await zs.connections.listingStayRules(61, channelId, listingId);
+     * // A person chose 180 days on your screen.
+     * const saved = await zs.connections.saveListingStayRules(61, channelId, listingId, { daysAhead: { from: stayRules.daysAhead, to: 180 } });
+     * console.log(saved.changed ? "Saved on Airbnb" : "Already so", saved.stayRules.daysAhead);
+     */
+    saveListingStayRules: (propertyId: number, channelId: string, listingId: string, changes: ListingStayRulesWrite["changes"], options?: WriteOptions): Promise<ListingStayRulesSaved> =>
+      this.request("PUT /properties/{propertyId}/channels/{channelId}/listings/{listingId}/stay-rules", { path: { propertyId, channelId, listingId }, body: { changes }, ...options }),
     /**
      * Disconnect ONE booking site's connection from a hotel. The connection is paused, then removed from the
      * channel manager: the booking site stops receiving prices and availability, and its bookings stop
@@ -1571,7 +1714,7 @@ export class ZimmerStack {
     create: (body: SupportTicketCreate, options?: WriteOptions): Promise<SupportTicket> => this.request("POST /support-tickets", { body, ...options }),
     /** One ticket: its thread, oldest first, and the diagnostic taken when it opened. */
     get: (ticketId: number, options?: ReadOptions): Promise<SupportTicket> => this.request("GET /support-tickets/{ticketId}", { path: { ticketId }, ...options }),
-    /** Write again on a ticket; it waits for ZimmerStack from then. A closed ticket takes no more messages (SUPPORT_TICKET_CLOSED): open a new one and name the old one. */
+    /** Write again on a ticket; it waits for ZimmerStack from then. A ticket closed in the last 30 days opens again; one closed longer ago takes no more messages (SUPPORT_TICKET_CLOSED): open a new one and name the old one. */
     reply: (ticketId: number, message: string, options?: WriteOptions): Promise<SupportTicket> =>
       this.request("POST /support-tickets/{ticketId}/messages", { path: { ticketId }, body: { message }, ...options }),
     /** Close your own ticket. */
@@ -1950,6 +2093,54 @@ export class ZimmerStack {
     ): Promise<Explain> => this.request("GET /explain", { query, ...options }),
   };
 
+  /* ── how new dates open ── */
+
+  readonly newDates = {
+    /**
+     * How this hotel's new dates open. Each night one more date comes onto the hotel's calendar,
+     * `opensDaysAhead` days ahead. `closed: false`: it opens for sale, with what `opensWith` says: the room
+     * type's own number of rooms on a hotel that uses the channel manager alone (to open with another
+     * number, change the room type's number of rooms), the rooms free on a hotel that runs the ZimmerStack
+     * PMS. `closed: true`: it opens with 0 rooms on every room type, until a count is written for it.
+     * Scope ari:read; from ZimmerStack's record, so ask freely.
+     *
+     * @example
+     * const rule = await zs.newDates.get();
+     * console.log(rule.closed ? "new dates open closed" : "new dates open for sale");
+     */
+    get: (options?: ReadOptions): Promise<NewDates> => this.request("GET /new-dates", options),
+    /**
+     * Switch how this hotel's new dates open: `true` makes every new date open closed, `false` makes it
+     * open for sale. New dates only: no date already on the calendar is changed, either way. A date that
+     * opened closed opens when you send its count (`zs.availability.set`); a count you send for a date
+     * before it arrives is kept. To close dates already on sale use `zs.availability.close`. The hotel's own
+     * people can switch this too: the last switch stands. `changed: false` means the hotel already held
+     * this rule. Scope ari:write. A switch to closed is accepted while your updates are paused; a switch
+     * back to for sale waits (429) like any other open.
+     *
+     * @example
+     * const rule = await zs.newDates.set(true);
+     * if (rule.changed) console.log("every new date now opens closed, from", rule.closedThrough);
+     */
+    set: (closed: boolean, options?: WriteOptions): Promise<NewDatesSwitched> => this.request("PUT /new-dates", { body: { closed }, ...options }),
+    /**
+     * Choose how far ahead this hotel's dates open: 365 days, or 500. Only a hotel that runs the
+     * ZimmerStack PMS chooses (`opensDaysAheadChoices` of `zs.newDates.get()` says so); a hotel on the
+     * channel manager alone always has 500 days and answers 409 PMS_NOT_AVAILABLE. With 500, the dates
+     * between a year and 500 days ahead are priced first, at each rate plan's standing price, and open at
+     * the next nightly run (closed, where the hotel's new dates open closed); `opensDaysAheadPending` reads
+     * 500 until then. Refused with 409 CATALOG_CONFLICT while a rate plan has no price of its own
+     * (`details.ratePlanIds`). With 365, the dates more than a year ahead that nobody gave a count are
+     * closed again; bookings already taken there stay. Scope ari:write.
+     *
+     * @example
+     * const rule = await zs.newDates.setDaysAhead(500);
+     * if (rule.opensDaysAheadPending === 500) console.log("the dates past the year are being priced");
+     */
+    setDaysAhead: (opensDaysAhead: 365 | 500, options?: WriteOptions): Promise<NewDatesSwitched> =>
+      this.request("PUT /new-dates", { body: { opensDaysAhead }, ...options }),
+  };
+
   /* ── has it reached the channels? ── */
 
   readonly sync = {
@@ -1995,6 +2186,44 @@ export class ZimmerStack {
     setModifier: (channelId: string, steps: ModifierStep[], options?: WriteOptions): Promise<ModifierResult> =>
       this.request("PUT /channels/{channelId}/modifier", { path: { channelId }, body: { steps }, ...options }),
     /**
+     * The room limits one channel holds. A room limit is for one channel and one room type. `at-most`:
+     * the booking site is shown no more than `rooms` rooms at a time (after a booking it is shown the next
+     * free room, if there is one; 0 closes the room type there). `hold-back`: it is shown the rooms free
+     * less `rooms`. A limit holds from `from`, to `to` or with no end. `held: true` means the channel
+     * manager was read holding exactly this limit. From ZimmerStack's record, so ask freely; `channels.list()`
+     * carries the same list for every channel. Scope ari:read.
+     *
+     * @example
+     * const { limits } = await zs.channels.limits(channelId);
+     * for (const l of limits) console.log(l.roomTypeName, l.kind, l.rooms, l.held ? "held" : "not held yet");
+     */
+    limits: (channelId: string, options?: ReadOptions): Promise<ChannelLimits> => this.request("GET /channels/{channelId}/limits", { path: { channelId }, ...options }),
+    /**
+     * Set a channel's room limits. Needs the scope ari:write.
+     *
+     * YOU SEND THE CHANNEL'S WHOLE LIST. A limit you leave out is REMOVED, and `[]` removes them all, so
+     * read the list first (`zs.channels.limits`) and send back what should stay. A limit is known by its
+     * room type, its kind and its start date: one sent as it is held is kept, one sent with another number
+     * or end is changed. So the same call twice changes nothing the second time (`changed: false`).
+     * Leave `from` out and a new limit starts today on the hotel's clock.
+     *
+     * It changes what ONE booking site is shown: no room count of the hotel and no other channel moves.
+     * Each limit is applied to the channel manager while the call runs and read back, so `held: true` in
+     * the answer means it is in force. A list that only lowers what the site sees is taken while your
+     * updates are paused; one that lets it see more waits (429) like any other open, and before go-live it
+     * is refused whole (ARI_NOT_AUTHORITATIVE). Call it when a person saved the setting, never from a loop
+     * or a timer.
+     *
+     * @example
+     * // Booking.com is shown at most 1 Deluxe room at a time; every other limit of the channel stays.
+     * const { limits } = await zs.channels.limits(channelId);
+     * const others = limits.filter((l) => l.roomTypeId !== 412).map(({ roomTypeId, kind, rooms, from, to }) => ({ roomTypeId, kind, rooms, from, to }));
+     * const saved = await zs.channels.setLimits(channelId, [...others, { roomTypeId: 412, kind: "at-most", rooms: 1 }]);
+     * console.log(saved.applied, saved.limits.every((l) => l.held));
+     */
+    setLimits: (channelId: string, limits: ChannelLimitsWrite["limits"], options?: WriteOptions): Promise<ChannelLimitsSet> =>
+      this.request("PUT /channels/{channelId}/limits", { path: { channelId }, body: { limits }, ...options }),
+    /**
      * A full sync of ONE channel: the channel manager sends that channel everything it holds again, room
      * counts, prices and stay rules, for every date. Nothing of your own numbers is sent and none of them
      * changes. Use it when one channel shows something the channel manager does not hold. It is not
@@ -2034,7 +2263,7 @@ export class ZimmerStack {
      * Create a booking in the hotel's PMS. Always send `externalReference` (your own reservation id):
      * the same value returns the same booking, which makes every retry safe.
      */
-    create: (body: BookingCreate, options?: WriteOptions): Promise<Booking> => this.request("POST /bookings", { body, ...options }),
+    create: (body: BookingCreate | LiveSearchBookingCreate, options?: WriteOptions): Promise<Booking> => this.request("POST /bookings", { body, ...options }),
     get: (bookingId: number, options?: ReadOptions) => this.request("GET /bookings/{bookingId}", { path: { bookingId }, ...options }),
     /** Cancel a booking this integration created; its nights open again on the channels. */
     cancel: (bookingId: number, body: BookingCancel = {}, options?: WriteOptions) => this.request("POST /bookings/{bookingId}/cancel", { path: { bookingId }, body, ...options }),
@@ -2048,7 +2277,7 @@ export class ZimmerStack {
      * const booking = await zs.bookings.get(48213);
      * await zs.bookings.modify(48213, { ...newStay, expectedVersion: booking.version });
      */
-    modify: (bookingId: number, body: BookingModify, options?: WriteOptions): Promise<Booking> => this.request("POST /bookings/{bookingId}/modify", { path: { bookingId }, body, ...options }),
+    modify: (bookingId: number, body: BookingModify | LiveSearchBookingModify, options?: WriteOptions): Promise<Booking> => this.request("POST /bookings/{bookingId}/modify", { path: { bookingId }, body, ...options }),
     /**
      * Record money you took after the booking: a deposit or the balance, at most its `balanceDue`. Never a refund.
      * `reference` is your gateway's id: the same reference again on this booking is the same payment (written once).
@@ -2074,6 +2303,33 @@ export class ZimmerStack {
      */
     all: (query?: Omit<NonNullable<Op<"GET /channel-bookings">["query"]>, "cursor">, options?: ReadOptions): AsyncGenerator<ChannelBooking, void, undefined> =>
       this.#allPages((cursor) => this.channelBookings.list({ limit: 100, ...query, cursor }, options)),
+    /**
+     * The guest of an OTA's booking did not arrive. For a hotel run by your software, from the arrival day
+     * on the hotel's own clock, while the booking is UPCOMING. Scopes `ari:write` and
+     * `channel-bookings:read`, both.
+     *
+     * The stay decides what a no-show is, by the rules of the hotel's own screens, and `noShow` says which:
+     * - Booking.com, inside 48 hours of the start of the arrival day: Booking.com is told with the no-show
+     *   fee waived, so it bills no commission (`outcome: "REPORTED"`). The booking stays UPCOMING until
+     *   Booking.com cancels it, usually within minutes; `channel.booking.cancelled` then arrives as for any
+     *   cancellation. Unreported, Booking.com bills its commission on a guest who never came.
+     * - Where the booking site collected the guest's money, the default keeps it and tells nobody
+     *   (`outcome: "CLOSED"`, `how: "FEE_KEPT"`). Pass `waiveFees: true` to tell Booking.com and waive it.
+     * - Anything else (Booking.com after its 48 hours, or a booking site that takes no report) is recorded in
+     *   ZimmerStack only (`outcome: "CLOSED"`): the stay and its rooms go NOSHOW, what was paid stays, the
+     *   nights go back on sale on every channel and no event follows. Free the room in your own calendar and
+     *   do not add it a second time.
+     *
+     * A no-show already reported or recorded answers `replay: true` and does nothing again. Before the
+     * arrival day it is refused (NO_SHOW_NOT_AVAILABLE, `details.reason: "TOO_EARLY"`); that refusal is kept
+     * under its idempotency key like every 4xx, so on the arrival day send a new call, not a retry of the old.
+     *
+     * @example
+     * const { noShow } = await zs.channelBookings.noShow(bookingId, { reason: "No arrival by midnight" });
+     * if (noShow.outcome === "CLOSED") freeTheRoomInMyCalendar(bookingId);
+     */
+    noShow: (bookingId: number, body: ChannelBookingNoShow = {}, options?: WriteOptions): Promise<ChannelBookingNoShowResult> =>
+      this.request("POST /channel-bookings/{bookingId}/no-show", { path: { bookingId }, body, ...options }),
   };
 
   /* ── bookings guests made on the hotel's own website (our booking engine) ── */
@@ -2117,6 +2373,119 @@ export class ZimmerStack {
      */
     cancel: (bookingId: number, body: DirectBookingCancel = {}, options?: WriteOptions): Promise<DirectBookingCancelResult> =>
       this.request("POST /direct-bookings/{bookingId}/cancel", { path: { bookingId }, body, ...options }),
+    /**
+     * The guest of a website booking did not arrive: exactly what the hotel's desk does. From the arrival
+     * day on the hotel's own clock, while the booking is UPCOMING. Scopes `ari:write` and
+     * `direct-bookings:read`, both.
+     *
+     * The booking is not cancelled (`status` stays CONFIRMED): the stay and each room go NOSHOW, what the
+     * guest paid online stays on the booking and no money moves, and the nights go back on sale on every
+     * channel. Your own no-show comes back as `direct.booking.modified`: treat it as already applied, and
+     * do not add the room a second time. An undo is the hotel's, in ZimmerStack. A booking that is already a
+     * no-show answers `replay: true`.
+     *
+     * @example
+     * await zs.directBookings.noShow(bookingId, { reason: "No arrival by midnight" });
+     */
+    noShow: (bookingId: number, body: DirectBookingNoShow = {}, options?: WriteOptions): Promise<DirectBookingNoShowResult> =>
+      this.request("POST /direct-bookings/{bookingId}/no-show", { path: { bookingId }, body, ...options }),
+  };
+
+  /* ── our own two doors for sellers outside the channel manager: a booking site, and a live-search partner ── */
+
+  /**
+   * A booking site's four calls to ZimmerStack (the programme "For booking sites"), with its COMPANY key of
+   * that programme. Every call speaks in the site's own codes: the hotel's code at the site (`hotelCode`), its
+   * room and rate codes, its own reservation number. No hotel is named with `forProperty`: a hotel is reached
+   * only once its own person connected the site and typed that code. The three calls ZimmerStack makes to the
+   * site's own address are checked with `verifySiteCall`.
+   */
+  readonly site = {
+    /**
+     * Send a booking, its change or its cancellation: one message shape for a booking's whole life, under your
+     * own `reservationNumber`. `status: "new"` writes the booking into the hotel's PMS under your name, and a
+     * night that has just sold out is still taken (`oversold: true`). `"changed"` is the reservation as it
+     * now stands; once the guest has arrived it waits for the hotel's desk (`outcome: "HELD"`, nothing
+     * changed). `"cancelled"` needs only `hotelCode` and `reservationNumber`, and is never refused for a budget.
+     * The guest pays at the hotel: no field takes a card or a payment.
+     *
+     * SENDING THE SAME MESSAGE AGAIN IS SAFE: one we already took answers `outcome: "REPEAT"` and changes
+     * nothing. The route keeps no idempotency key, so the client itself sends a message again only after a 429
+     * (it was refused before anything ran). After a network failure or a 5xx it hands the error back with
+     * `retryable: true`: send the SAME message again, unchanged. Messages for one hotel go one after another,
+     * in the order you sent them, so a cancellation never overtakes the booking it cancels.
+     *
+     * @example
+     * const held = await zs.site.sendBooking({ hotelCode: "SF-LANTERN", reservationNumber: "SF-884213", status: "cancelled" });
+     * held.outcome; // "APPLIED", or "REPEAT" when we already had it
+     */
+    sendBooking: async (message: SiteBookingMessage, options?: DoorOptions): Promise<SiteBooking> => {
+      try {
+        return await this.request("POST /site/bookings", { body: message, ...options });
+      } catch (err) {
+        // The one write whose outcome can be unknown and which is still safe to send again: say so, in place
+        // of the client's general "read the current state first". The client itself does not send it again.
+        if (!(err instanceof ZimmerStackError) || err.status !== 0 || (err.code !== "NETWORK_ERROR" && err.code !== "TIMEOUT")) throw err;
+        throw new ZimmerStackError({
+          status: 0,
+          code: err.code,
+          message: "POST /site/bookings could not reach ZimmerStack, so it is not known whether the message was taken. Send the same message again, unchanged: one we already took answers outcome REPEAT and changes nothing.",
+          operation: err.operation,
+          retryable: true,
+          cause: err.cause,
+        });
+      }
+    },
+    /** What ZimmerStack holds for one of your reservations, in your own codes, with its `version`. It still answers for a hotel that disconnected you. */
+    readBooking: (hotelCode: string, reservationNumber: string, options?: DoorOptions): Promise<SiteBooking> =>
+      this.request("GET /site/bookings/{reservationNumber}", { path: { reservationNumber }, query: { hotelCode }, ...options }),
+    /**
+     * Would this stay be bookable now? Advice from ZimmerStack's record at this moment: for each room and rate,
+     * whether a room is free on every night and the stay rules allow it, and the first reason when not. Nothing
+     * is held and no price is checked. A booking you then send is still taken when a night is full or a stay
+     * rule says no; it is refused when a rate is not matched or the party is too large for the room. Never in
+     * place of taking the changes ZimmerStack sends you.
+     */
+    bookable: (stay: SiteBookable, options?: DoorOptions): Promise<SiteBookableAnswer> => this.request("POST /site/bookable", { body: stay, ...options }),
+    /**
+     * Ask for a hotel's whole calendar again, for a copy you lost or doubt. The answer only says the ask is on
+     * record: the calendar itself is sent to your address as `changes` calls, the first with `full: true`. One
+     * an hour for one hotel. Call it when a person decided to, or after you lost data; never on a timer: what
+     * changes is sent as it changes.
+     */
+    fullSend: (hotelCode: string, options?: DoorOptions): Promise<SiteFullSendAccepted> => this.request("POST /site/full-send", { body: { hotelCode }, ...options }),
+  };
+
+  /**
+   * A live-search partner's three reads (the programme "Live search API"), with its COMPANY key of that
+   * programme: ask at the moment a traveller searches, and keep no price or room count beyond that search. A
+   * hotel is named by its id, never with `forProperty`. The hotel's content and the booking itself are the
+   * API's own routes for one hotel: `zs.forProperty(propertyId).content.get()` and
+   * `zs.forProperty(propertyId).bookings.create(body)`, then `.bookings.modify` and `.bookings.cancel`.
+   */
+  readonly search = {
+    /**
+     * The hotels that switched you on and are ready to be shown, with the version of each one's content. With
+     * `checkIn` and `checkOut`, each also says whether anything can be booked for that stay and its cheapest
+     * offer. Follow `next` with `after` for the next page.
+     *
+     * @example
+     * const { hotels } = await zs.search.hotels({ checkIn: "2026-12-24", checkOut: "2026-12-26", adults: 2, city: "Panaji" });
+     */
+    hotels: (query?: Op<"GET /search/hotels">["query"], options?: DoorOptions): Promise<SearchHotels> => this.request("GET /search/hotels", { query, ...options }),
+    /**
+     * Price a stay at one hotel: every room type and rate plan that fits the party and the stay rules, cheapest
+     * first, with each night's price, the total for one room (tax inside), the rooms free, the meal plan and
+     * the cancellation rules. Read at this moment and held nowhere: book at the `total` it gives.
+     *
+     * @example
+     * const { offers } = await zs.search.rooms(61, { checkIn: "2026-12-24", checkOut: "2026-12-26", adults: 2 });
+     */
+    rooms: (propertyId: number, stay: NonNullable<Op<"GET /search/hotels/{propertyId}/rooms">["query"]>, options?: DoorOptions): Promise<SearchRooms> =>
+      this.request("GET /search/hotels/{propertyId}/rooms", { path: { propertyId }, query: stay, ...options }),
+    /** The nights a traveller cannot pick at one hotel, for a calendar: no room free, not sold, closed to arrival or departure, and the minimum stays. From today, 90 nights unless `to` says otherwise. */
+    closedDates: (propertyId: number, range?: Op<"GET /search/hotels/{propertyId}/closed-dates">["query"], options?: DoorOptions): Promise<SearchClosedDates> =>
+      this.request("GET /search/hotels/{propertyId}/closed-dates", { path: { propertyId }, query: range, ...options }),
   };
 
   /** Follow a booking list's `nextCursor` to its last page. */
@@ -2186,6 +2555,35 @@ export class ZimmerStack {
       set: (body: SandboxFault, options?: WriteOptions): Promise<SandboxFaultView> => this.request("POST /sandbox/faults", { body, ...options }),
       /** End the fault: the pretend channel answers normally from the next push. Values already held stay held until a different value is sent. */
       clear: (options?: ReadOptions): Promise<SandboxFaultView> => this.request("DELETE /sandbox/faults", options),
+    },
+    /**
+     * Certification, for a partner of "For booking sites" or the "Live search API", with that programme's TEST
+     * company key only (any other key is refused by the API). It is the partner portal's Certification page by
+     * API: judged from ZimmerStack's own record of your test hotel, with no form and no meeting.
+     */
+    certification: {
+      /**
+       * Where your certification stands, judged now: every check of your programme (`WAITING`, `PASSED` or
+       * `FAILED`, with what we saw), and the test buttons you can press. When every check has passed, the run
+       * is your certificate (`certified: true`).
+       *
+       * @example
+       * const { checks } = await zs.sandbox.certification.get();
+       * for (const check of checks) if (check.state !== "PASSED") console.log(check.id, check.state, check.saw);
+       */
+      get: (options?: DoorOptions): Promise<Certification> => this.request("GET /sandbox/certification", options),
+      /**
+       * Press one test button by its id (`buttons[].id` of `get()`). For a booking site, ZimmerStack sends a
+       * real, signed `changes` call to the address you REGISTERED for your test hotel: no call can name an
+       * address or a hotel. For a live-search partner the one button closes a night on your test hotel, so your
+       * next search must not offer it. `ok: false` is an answer, not an error: `said` tells what happened. A
+       * button pressed twice is two presses, so the client never sends it again by itself.
+       *
+       * @example
+       * const pressed = await zs.sandbox.certification.press("price");
+       * if (!pressed.ok) console.log(pressed.said);
+       */
+      press: (event: string, options?: DoorOptions): Promise<CertificationEventResult> => this.request("POST /sandbox/certification/events", { body: { event }, ...options }),
     },
   };
 

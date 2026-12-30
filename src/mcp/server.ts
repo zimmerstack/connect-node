@@ -2,10 +2,11 @@ import { ZimmerStack, aboutHowLong, sayingNewerItself } from "../client.ts";
 import { diagnoseForMcp, formatDoctorReport } from "../doctor.ts";
 import { ZimmerStackError, ZimmerStackUsageError } from "../errors.ts";
 import { addDays } from "../grid.ts";
-import { OPERATIONS, SDK_VERSION, type CloseResult, type OperationKey, type WritePreview } from "../generated.ts";
+import { OPERATIONS, PROGRAMMES, PROGRAMME_OPERATIONS, SDK_VERSION, type Certification, type CloseResult, type OperationKey, type Programme, type WritePreview } from "../generated.ts";
 import { checkKey } from "../key.ts";
 import { newerThan, newerVersionLine } from "../newer.ts";
 import { noticesOf, noticesOmittedFrom } from "../notices.ts";
+import { BOOKING_SITES_OPEN, LIVE_SEARCH_OPEN } from "./programmes.generated.ts";
 import { RULES } from "./reference.generated.ts";
 import { TOPICS, describeOperation, describeTopic, describeType, findOperation, referenceIndex, searchReference } from "./reference.ts";
 
@@ -28,6 +29,15 @@ import { TOPICS, describeOperation, describeTopic, describeType, findOperation, 
  *   zimmerstack_sandbox_dry_run   what a write to the sandbox would do, with nothing written
  *   zimmerstack_sandbox_fault     make the sandbox's pretend channel refuse, throttle or go down; end it; read it
  *   zimmerstack_sandbox_close     close a room type on the sandbox everywhere, or reopen it
+ *
+ * Three more exist for a partner of one of our own two doors for outside sellers ("For booking sites", the
+ * "Live search API"), and are listed only while a programme's switch is on (./programmes.generated.ts, a copy
+ * of packages/mcp-setup's two literals). While both are off this server lists the twelve above and names no
+ * route of a door, so what an API partner's AI tool reads is what it always read:
+ *
+ *   zimmerstack_sandbox_certification        where the partner's certification stands: every check, the test buttons
+ *   zimmerstack_sandbox_certification_event  press one test button, by its id and nothing else
+ *   zimmerstack_sandbox_certification_check  judge again and answer one check, by its id
  *
  * Every tool that calls the API uses a zsk_test_ key and nothing else: a sandbox is a copy of a hotel's rooms
  * and plans that no booking site ever sees. A live key is refused before anything is sent, so an agent
@@ -81,8 +91,28 @@ const META_SERVER = "io.modelcontextprotocol/serverInfo";
 const CACHE_TTL_MS = 3_600_000;
 const MAX_TEXT = 24_000;
 
-const READS = (Object.keys(OPERATIONS) as OperationKey[]).filter((key) => key.startsWith("GET "));
-const WRITES = (Object.keys(OPERATIONS) as OperationKey[]).filter((key) => !key.startsWith("GET "));
+/** Which of the two programmes for outside sellers is open. Both are closed until the owner opens one. */
+const OPEN: Record<Programme, boolean> = { BOOKING_SITES: BOOKING_SITES_OPEN, LIVE_SEARCH: LIVE_SEARCH_OPEN };
+/** The open programmes by their public names, as a sentence names them: `"For booking sites" or the "Live search API"`. */
+const OPEN_DOORS = PROGRAMMES.filter((entry) => OPEN[entry.programme]).map((entry) => `"${entry.name}"`).join(" or the ");
+/** An operation is told unless it belongs to a programme and every programme it belongs to is closed. */
+const told = (key: OperationKey): boolean => PROGRAMME_OPERATIONS[key]?.some((programme) => OPEN[programme]) ?? true;
+
+const READS = (Object.keys(OPERATIONS) as OperationKey[]).filter((key) => told(key) && key.startsWith("GET "));
+const WRITES = (Object.keys(OPERATIONS) as OperationKey[]).filter((key) => told(key) && !key.startsWith("GET "));
+
+/** What pressing a test button does, said for the open programmes only: a closed door is not described either. */
+const BUTTON_DOES = [
+  OPEN.BOOKING_SITES ? "For a booking site, ZimmerStack sends a real, signed message built from the test hotel's own values to the address the partner REGISTERED for its test hotel in the partner portal." : "",
+  OPEN.LIVE_SEARCH ? "For a live-search partner, the one button closes a night on its test hotel, so its next search must not offer it." : "",
+]
+  .filter(Boolean)
+  .join(" ");
+
+/** What the instructions add while a programme is open: the three tools its partner gets. */
+const PROGRAMME_INSTRUCTIONS = OPEN_DOORS
+  ? ` A partner of ${OPEN_DOORS} reads where its certification stands with zimmerstack_sandbox_certification, presses a test button with zimmerstack_sandbox_certification_event, and asks for one check again with zimmerstack_sandbox_certification_check: all three on its programme's test key only.`
+  : "";
 
 const INSTRUCTIONS =
   "Tools for building on the ZimmerStack Connect API, a hotel's channel manager: what is written through it reaches booking sites such as Booking.com within a minute. " +
@@ -90,7 +120,8 @@ const INSTRUCTIONS =
   "Look up routes, fields, limits and error codes with zimmerstack_reference instead of guessing: if it is not there, it does not exist. " +
   "zimmerstack_sandbox_read and zimmerstack_sandbox_write call the API with the project's sandbox key (zsk_test_…) only. Nothing they send reaches a booking site, and they refuse a live key. " +
   "When a call is refused or a webhook does not arrive, call zimmerstack_doctor before guessing. zimmerstack_sandbox_simulate makes a real booking or channel event on the sandbox, and zimmerstack_sandbox_events reads the ordered log your code should keep its place in. " +
-  "Before writing code that sends prices, room counts or stay rules, try the body with zimmerstack_sandbox_dry_run and read its notices: they say what the write would NOT do. zimmerstack_sandbox_explain tells one night's whole story, zimmerstack_sandbox_close closes or reopens a room type everywhere, and zimmerstack_sandbox_fault makes the sandbox's pretend channel fail so the code that handles a refused value or an outage can be tried.";
+  "Before writing code that sends prices, room counts or stay rules, try the body with zimmerstack_sandbox_dry_run and read its notices: they say what the write would NOT do. zimmerstack_sandbox_explain tells one night's whole story, zimmerstack_sandbox_close closes or reopens a room type everywhere, and zimmerstack_sandbox_fault makes the sandbox's pretend channel fail so the code that handles a refused value or an outage can be tried." +
+  PROGRAMME_INSTRUCTIONS;
 
 /** How a person gives the hosted door its key. There is no file there and nothing to restart: only the server's entry in the AI tool. */
 const HOSTED_KEY_HOW =
@@ -153,8 +184,11 @@ const FAULT_ACTIONS = ["set", "clear", "read"] as const;
 const FAULT_KINDS = ["refuse", "throttle", "outage"] as const;
 const DAYS = ["mo", "tu", "we", "th", "fr", "sa", "su"] as const;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** What the id of a certification check or of a test button may look like. Never an address, a path or a key. */
+const AN_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
 
-const TOOLS = [
+/** The twelve tools every key gets. */
+const EVERY_KEYS_TOOLS = [
   {
     name: "zimmerstack_rules",
     title: "ZimmerStack: the rules",
@@ -357,7 +391,50 @@ const TOOLS = [
   },
 ];
 
-/** The same twelve tools behind the hosted door. One description differs: the one that says where the key is read from. */
+/**
+ * Three more, for a partner of one of our own two doors for outside sellers, on its programme's TEST key. None
+ * takes a key, a host, a URL or a hotel: the API finds the partner's own test hotel from the key, and a test
+ * button sends to the address the partner REGISTERED for it. Listed only while a programme is open.
+ */
+const PROGRAMME_TOOLS = [
+  {
+    name: "zimmerstack_sandbox_certification",
+    title: "ZimmerStack sandbox: where the certification stands",
+    description: `For a partner of ${OPEN_DOORS}, with that programme's test key (zsk_test_…): read where its certification stands (GET /sandbox/certification). ZimmerStack judges it now from its own record of the partner's test hotel and answers every check of the programme: waiting, passed or failed, with what was seen or what to do next, and the test buttons that can be pressed. Call it first, do what the next waiting check says, and call it again. When every check has passed, the run is the certificate. Any other key is refused by the API; a live key is never sent.`,
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    // It judges and keeps the run it judged, and changes nothing a partner sent.
+    annotations: { title: "ZimmerStack sandbox: where the certification stands", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  },
+  {
+    name: "zimmerstack_sandbox_certification_event",
+    title: "ZimmerStack sandbox: press a certification test button",
+    description: `For a partner of ${OPEN_DOORS}, with that programme's test key: press ONE certification test button by its id (POST /sandbox/certification/events). zimmerstack_sandbox_certification lists the programme's buttons with what each does. ${BUTTON_DOES} It takes the button's id and nothing else: never an address, a hotel or a key. It reaches no live hotel. An answer that says the button did not do what it says is an answer, not an error: read what it said. A button pressed twice is two presses, so press one only when a check asks for it.`,
+    inputSchema: {
+      type: "object",
+      properties: { event: { type: "string", minLength: 1, maxLength: 40, description: 'The id of one test button, as zimmerstack_sandbox_certification lists them (for example "price").' } },
+      required: ["event"],
+      additionalProperties: false,
+    },
+    annotations: { title: "ZimmerStack sandbox: press a certification test button", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  },
+  {
+    name: "zimmerstack_sandbox_certification_check",
+    title: "ZimmerStack sandbox: one certification check, judged again",
+    description: `For a partner of ${OPEN_DOORS}, with that programme's test key: judge the certification again now and answer ONE check by its id (the same read as zimmerstack_sandbox_certification, answered for one check). Use it after doing what a waiting check asked for: it says whether that check is waiting, passed or failed, and what was seen. A check id that the programme does not have is answered with the ids it has.`,
+    inputSchema: {
+      type: "object",
+      properties: { check: { type: "string", minLength: 1, maxLength: 40, description: 'The id of one check, as zimmerstack_sandbox_certification lists them (for example "changes").' } },
+      required: ["check"],
+      additionalProperties: false,
+    },
+    annotations: { title: "ZimmerStack sandbox: one certification check, judged again", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  },
+];
+
+/** What tools/list answers: the twelve, and the three of the programmes while one is open. */
+const TOOLS = OPEN_DOORS ? [...EVERY_KEYS_TOOLS, ...PROGRAMME_TOOLS] : EVERY_KEYS_TOOLS;
+
+/** The same tools behind the hosted door. One description differs: the one that says where the key is read from. */
 const HOSTED_TOOLS = TOOLS.map((tool) =>
   tool.name === "zimmerstack_sandbox_read"
     ? { ...tool, description: tool.description.replace("from the project's environment;", "this server was given, in the Authorization header of its entry in the AI tool;") }
@@ -707,6 +784,72 @@ export function createMcpServer(options: McpServerOptions = {}): { handle(messag
     });
   }
 
+  /* ── certification, for a partner of one of the two doors: its programme's test key, and nothing named but an id ── */
+
+  /** The one argument a certification tool takes: an id. Anything else it was handed is refused by name, before anything is sent. */
+  function onlyAnId(args: Record<string, unknown>, name: "event" | "check", what: string): string {
+    const others = Object.keys(args).filter((key) => key !== name);
+    if (others.length > 0) throw new BadArguments(`This tool takes one argument, ${name}: ${what}. It takes no address, no hotel and no key, so nothing was sent.`);
+    const id = args[name];
+    if (typeof id !== "string" || !AN_ID.test(id)) throw new BadArguments(`${name} must be ${what}: a short id of letters, digits, - and _, as zimmerstack_sandbox_certification lists them. Nothing was sent.`);
+    return id;
+  }
+
+  /** Where a certification stands, in one line. */
+  function standing(cert: Certification): string {
+    const count = (state: string) => cert.checks.filter((check) => check.state === state).length;
+    if (cert.checks.length === 0) return "There is no check to answer yet: the partner has no test hotel. It is made in the partner portal.";
+    if (cert.certified) return `Certified: a run has passed every check${cert.run?.passedAt ? ` (${cert.run.passedAt})` : ""}.`;
+    return `Not certified yet: ${count("PASSED")} of ${cert.checks.length} checks passed, ${count("WAITING")} waiting, ${count("FAILED")} failed.`;
+  }
+
+  async function certification(args: Record<string, unknown>): Promise<ToolResult> {
+    if (Object.keys(args).length > 0) throw new BadArguments("This tool takes no argument: the certification is the one of the key's own partner and its own test hotel. Nothing was sent.");
+    const zs = sandbox();
+    return onSandbox("GET /sandbox/certification", async () => {
+      const cert = await zs.sandbox.certification.get();
+      const lines = [
+        `Certification for "${cert.programmeName}", judged now from ZimmerStack's own record of the test hotel${cert.run ? ` (run ${cert.run.id}, begun ${cert.run.startedAt}; only what happened since then is counted)` : ""}.`,
+        standing(cert),
+        ...cert.checks.map((check) => `- ${check.state} ${check.id}: ${check.title}. ${check.saw}`),
+      ];
+      if (cert.buttons.length) {
+        lines.push("", "Test buttons (press one with zimmerstack_sandbox_certification_event, event = its id):", ...cert.buttons.map((button) => `- ${button.id} (${button.label}): ${button.does}`));
+      }
+      return say(`${lines.join("\n")}\n\n${JSON.stringify(cert, null, 2)}`);
+    });
+  }
+
+  async function certificationEvent(args: Record<string, unknown>): Promise<ToolResult> {
+    const event = onlyAnId(args, "event", "the id of one test button");
+    const zs = sandbox();
+    return onSandbox("POST /sandbox/certification/events", async () => {
+      const pressed = await zs.sandbox.certification.press(event);
+      const head = pressed.ok
+        ? `Pressed "${pressed.event}" on the partner's own test hotel: ${pressed.said}`
+        : `Pressed "${pressed.event}", and it did not do what the button says: ${pressed.said} This is the button's answer, not a failed tool call: fix what it names, then press it again.`;
+      return say(`${head}\nNothing reached a live hotel. Read what the checks now say with zimmerstack_sandbox_certification, or one of them with zimmerstack_sandbox_certification_check.\n\n${JSON.stringify(pressed, null, 2)}`);
+    });
+  }
+
+  async function certificationCheck(args: Record<string, unknown>): Promise<ToolResult> {
+    const id = onlyAnId(args, "check", "the id of one check");
+    const zs = sandbox();
+    return onSandbox("GET /sandbox/certification", async () => {
+      const cert = await zs.sandbox.certification.get();
+      const check = cert.checks.find((one) => one.id === id);
+      if (!check) {
+        return refuse(
+          cert.checks.length === 0
+            ? standing(cert)
+            : `The certification for "${cert.programmeName}" has no check "${id}". Its checks: ${cert.checks.map((one) => one.id).join(", ")}.`
+        );
+      }
+      const next = check.state === "PASSED" ? "It has passed." : check.state === "FAILED" ? "It has failed for this run: what was seen rules it out." : "It is still waiting: do what it says, then ask again.";
+      return say(`${check.state} ${check.id}: ${check.title}.\n${check.saw}\n${next}\n${standing(cert)}\n\n${JSON.stringify(check, null, 2)}`);
+    });
+  }
+
   function reference(args: Record<string, unknown>): ToolResult {
     const given = (["operation", "type", "topic", "search"] as const).filter((name) => typeof args[name] === "string" && (args[name] as string).trim() !== "");
     if (given.length === 0) return say(referenceIndex());
@@ -731,7 +874,9 @@ export function createMcpServer(options: McpServerOptions = {}): { handle(messag
     const operation = args.operation;
     const allowed: readonly string[] = kind === "read" ? READS : WRITES;
     if (typeof operation !== "string" || !allowed.includes(operation)) {
-      const other = typeof operation === "string" && operation in OPERATIONS;
+      // An operation of the other kind, among those this server tells of: a route of a closed programme is
+      // answered like any route that does not exist.
+      const other = typeof operation === "string" && (kind === "read" ? WRITES : READS).includes(operation as OperationKey);
       throw new BadArguments(
         other
           ? `${operation} is a ${kind === "read" ? "write" : "read"}: use zimmerstack_sandbox_${kind === "read" ? "write" : "read"}.`
@@ -758,6 +903,10 @@ export function createMcpServer(options: McpServerOptions = {}): { handle(messag
     if (name === "zimmerstack_sandbox_dry_run") return dryRun(args);
     if (name === "zimmerstack_sandbox_fault") return fault(args);
     if (name === "zimmerstack_sandbox_close") return closeOrReopen(args);
+    // Listed, and so reachable, only while a programme is open: tools/call refuses a name that tools/list does not give.
+    if (name === "zimmerstack_sandbox_certification") return certification(args);
+    if (name === "zimmerstack_sandbox_certification_event") return certificationEvent(args);
+    if (name === "zimmerstack_sandbox_certification_check") return certificationCheck(args);
     return simulate(args);
   }
 

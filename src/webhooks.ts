@@ -1,4 +1,4 @@
-import type { Booking, ChannelBooking, ChannelConnectEvent, ChannelDriftEvent, ChannelSyncEvent, Status, SupportTicket } from "./generated.ts";
+import type { Booking, ChannelBooking, ChannelConnectEvent, ChannelDriftEvent, ChannelSyncEvent, DataState, Status, SupportTicket } from "./generated.ts";
 
 /**
  * Verifying a webhook ZimmerStack sent you (Standard Webhooks: the `webhook-id`, `webhook-timestamp` and
@@ -65,6 +65,16 @@ export const SUPPORT_TICKET_EVENT_TYPES = ["support.ticket.replied", "support.ti
  */
 export const PROPERTY_EVENT_TYPES = ["property.added", "property.removed"] as const;
 /**
+ * The data of a hotel you had added was erased (from 1.3.0): the hold after its removal ended, or somebody who may ask
+ * had it erased sooner. Sent for a hotel that ran on our channel manager alone and that you still had when its service
+ * ended. It comes long after `property.removed`, and there is nothing left to stop or to read: it is for your own
+ * records. `data.property` names the hotel, the client it was under and its deletion record, which you open in the
+ * partner portal, or ask us for where the portal does not show it. Sent to your LIVE company endpoints that list the
+ * type. No top-level `property`, no `sequence`, not in the event log: `zs.properties.delete(id, { confirm })` sent
+ * again answers the same `dataState`.
+ */
+export const PROPERTY_DATA_EVENT_TYPES = ["property.data.erased"] as const;
+/**
  * A hotel's room counts (`availability`), prices (`rates`) or stay rules (`restrictions`) changed, whatever changed
  * them. A NOTICE, never the values: `data.ari.changes` names the room types or rate plans and the nights, and you
  * read them back with `zs.forProperty(id).availability.get`, `.rates.get` or `.restrictions.get`. At most one per hotel and kind
@@ -91,11 +101,12 @@ export type ConnectEventType = (typeof CONNECT_EVENT_TYPES)[number];
 export type IncidentEventType = (typeof INCIDENT_EVENT_TYPES)[number];
 export type SupportTicketEventType = (typeof SUPPORT_TICKET_EVENT_TYPES)[number];
 export type PropertyEventType = (typeof PROPERTY_EVENT_TYPES)[number];
+export type PropertyDataEventType = (typeof PROPERTY_DATA_EVENT_TYPES)[number];
 export type AriChangeEventType = (typeof ARI_CHANGE_EVENT_TYPES)[number];
 export type ContentEventType = (typeof CONTENT_EVENT_TYPES)[number];
 export type ApiBookingEventType = (typeof API_BOOKING_EVENT_TYPES)[number];
 /** Every type an endpoint can receive. A newer API may add more: `WebhookEvent.type` stays a string. */
-export type WebhookEventType = BookingEventType | SyncEventType | DriftEventType | ConnectEventType | IncidentEventType | SupportTicketEventType | PropertyEventType | AriChangeEventType | ContentEventType | ApiBookingEventType | "zimmerstack.ping";
+export type WebhookEventType = BookingEventType | SyncEventType | DriftEventType | ConnectEventType | IncidentEventType | SupportTicketEventType | PropertyEventType | PropertyDataEventType | AriChangeEventType | ContentEventType | ApiBookingEventType | "zimmerstack.ping";
 
 /** What every delivery carries. Deliveries are at-least-once: dedupe on `id`, order on `occurredAt`. */
 export interface WebhookEvent {
@@ -106,7 +117,8 @@ export interface WebhookEvent {
    * direct.booking.created · direct.booking.modified · direct.booking.cancelled (a booking on the hotel's own website) ·
    * channel.sync.* · channel.drift.* · channel.connect.* · ari.*.changed · platform.incident.* · support.ticket.* · property.* ·
    * zimmerstack.ping. Narrow it with `isOtaBookingEvent`, `isWebsiteBookingEvent`, `isSyncEvent`, `isDriftEvent`,
-   * `isConnectEvent`, `isAriChangeEvent`, `isIncidentEvent`, `isSupportTicketEvent` and `isPropertyEvent`.
+   * `isConnectEvent`, `isAriChangeEvent`, `isIncidentEvent`, `isSupportTicketEvent`, `isPropertyEvent` and
+   * `isPropertyDataEvent`.
    */
   type: string;
   apiVersion: string;
@@ -122,7 +134,7 @@ export interface WebhookEvent {
   /**
    * The hotel the event is about. NOT THERE on `platform.incident.*`, `support.ticket.*` and `property.*`: those
    * are about your account, not one hotel's log. If your endpoint lists them, check `isIncidentEvent`,
-   * `isSupportTicketEvent` and `isPropertyEvent` before you read it.
+   * `isSupportTicketEvent`, `isPropertyEvent` and `isPropertyDataEvent` before you read it.
    */
   property: { id: number; name: string; currency: string; timezone: string; [key: string]: unknown };
   data: { booking?: ChannelBooking; [key: string]: unknown };
@@ -257,9 +269,10 @@ export interface SupportTicketEvent {
 }
 
 /**
- * A `property.*` delivery: a hotel came into your company key's reach or left it. `data.property` is the hotel as
- * `GET /properties` lists it, with whether it has the PMS (`pms`: the booking routes take bookings for it).
- * NO top-level `property` and NO `sequence`.
+ * A `property.added` or `property.removed` delivery: a hotel came into your company key's reach or left it.
+ * `data.property` is the hotel as `GET /properties` lists it, with whether it has the PMS (`pms`: the booking routes
+ * take bookings for it). On `property.removed`, `dataState` says what happens to the hotel's data once its service has
+ * ended; it is absent when the hotel goes on without you. NO top-level `property` and NO `sequence`.
  */
 export interface PropertyEvent {
   id: string;
@@ -268,9 +281,22 @@ export interface PropertyEvent {
   occurredAt: string;
   mode: "live" | "test";
   data: {
-    property: { id: number; name: string; currency: string; timezone: string; channelManager: boolean; pms: boolean };
+    property: { id: number; name: string; currency: string; timezone: string; channelManager: boolean; pms: boolean; dataState?: DataState };
     reason: "enrolled" | "owner_allowed" | "support_granted" | "owner_revoked" | "service_ended";
   };
+}
+
+/**
+ * A `property.data.erased` delivery: the data of a hotel you had added is gone. `dataState` has the instant and the
+ * deletion record's id. NO top-level `property` and NO `sequence`.
+ */
+export interface PropertyDataEvent {
+  id: string;
+  type: PropertyDataEventType;
+  apiVersion: string;
+  occurredAt: string;
+  mode: "live" | "test";
+  data: { property: { id: number; name: string; organisationId: number | null; dataState: DataState } };
 }
 
 /** Anything a guard can look at: a verified delivery, or a body you parsed yourself. */
@@ -303,6 +329,17 @@ export function isSupportTicketEvent(event: Typed): event is SupportTicketEvent 
  */
 export function isPropertyEvent(event: Typed): event is PropertyEvent {
   return isType(PROPERTY_EVENT_TYPES, event) && Boolean(dataOf(event).property);
+}
+
+/**
+ * True for `property.data.erased`, and never for the two events above. Check it BEFORE reading `event.property`: the
+ * hotel is in `event.data.property`.
+ *
+ * @example
+ * if (isPropertyDataEvent(event)) return noteErased(event.data.property.id, event.data.property.dataState.deletionRecordId);
+ */
+export function isPropertyDataEvent(event: Typed): event is PropertyDataEvent {
+  return isType(PROPERTY_DATA_EVENT_TYPES, event) && Boolean(dataOf(event).property);
 }
 
 /**
@@ -375,9 +412,11 @@ export class ZimmerStackWebhookError extends Error {
   }
 }
 
-type HeaderBag = { get(name: string): string | null } | Record<string, string | string[] | undefined>;
+/** A request's headers: the `Headers` of a fetch-style request, or a plain record as Node and Express give it. */
+export type HeaderBag = { get(name: string): string | null } | Record<string, string | string[] | undefined>;
 
-function header(headers: HeaderBag, name: string): string | undefined {
+/** One header by its lower-case name, whichever way the headers were handed in. Not exported from the package. */
+export function header(headers: HeaderBag, name: string): string | undefined {
   if (typeof (headers as { get?: unknown }).get === "function") return (headers as { get(n: string): string | null }).get(name) ?? undefined;
   const bag = headers as Record<string, string | string[] | undefined>;
   const value = bag[name] ?? bag[Object.keys(bag).find((key) => key.toLowerCase() === name) ?? ""];
@@ -420,11 +459,38 @@ export async function verifyWebhook(
   secret: string,
   options: { toleranceSeconds?: number; now?: number } = {}
 ): Promise<WebhookEvent> {
+  const { text } = await verifySigned(rawBody, headers, [secret], options);
+  try {
+    const event = JSON.parse(text) as WebhookEvent;
+    if (!event || typeof event !== "object" || typeof event.id !== "string" || typeof event.type !== "string") throw new Error("not an event");
+    return event;
+  } catch {
+    throw new ZimmerStackWebhookError("bad_body", "The delivery is signed correctly but its body is not an event");
+  }
+}
+
+/**
+ * The one check of a Standard Webhooks signature in this package: the three headers are there, the timestamp is
+ * inside the window, and one of the header's signatures is the HMAC of `id.timestamp.body` under one of the
+ * secrets. A webhook is checked with it (`verifyWebhook`), and so is a call ZimmerStack makes to a booking
+ * site's own address (`verifySiteCall`, src/site.ts), which is signed the same way. Returns the message's id and
+ * its body as text; what the body must hold is the caller's to say. Not exported from the package.
+ *
+ * More than one secret is for the receiver's side of a rotation: a message signed with any of them is taken.
+ * A secret that is empty or not a `whsec_` secret is refused, never skipped: a typing slip must not pass as
+ * "the other secret matched".
+ */
+export async function verifySigned(
+  rawBody: string | Uint8Array,
+  headers: HeaderBag,
+  secrets: readonly string[],
+  options: { toleranceSeconds?: number; now?: number } = {}
+): Promise<{ id: string; text: string }> {
   const id = header(headers, "webhook-id");
   const timestamp = header(headers, "webhook-timestamp");
   const signature = header(headers, "webhook-signature");
   if (!id || !timestamp || !signature) throw new ZimmerStackWebhookError("missing_headers", "The webhook-id, webhook-timestamp and webhook-signature headers are required");
-  if (!secret) throw new ZimmerStackWebhookError("bad_signature", "No webhook secret was given to verify against");
+  if (secrets.length === 0 || secrets.some((secret) => !secret)) throw new ZimmerStackWebhookError("bad_signature", "No webhook secret was given to verify against");
 
   const sent = Number(timestamp);
   const now = options.now ?? Math.floor(Date.now() / 1000);
@@ -439,10 +505,12 @@ export async function verifyWebhook(
   content.set(prefix, 0);
   content.set(body, prefix.length);
 
-  let expected: Uint8Array;
+  const expected: Uint8Array[] = [];
   try {
-    const key = await crypto.subtle.importKey("raw", fromBase64(secret.trim().replace(/^whsec_/, "")), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-    expected = new Uint8Array(await crypto.subtle.sign("HMAC", key, content));
+    for (const secret of secrets) {
+      const key = await crypto.subtle.importKey("raw", fromBase64(secret.trim().replace(/^whsec_/, "")), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+      expected.push(new Uint8Array(await crypto.subtle.sign("HMAC", key, content)));
+    }
   } catch {
     throw new ZimmerStackWebhookError("bad_signature", "The webhook secret is not a valid whsec_ secret");
   }
@@ -452,18 +520,16 @@ export async function verifyWebhook(
     const [version, value] = part.split(",");
     if (version !== "v1" || !value) return false;
     try {
-      return equalBytes(fromBase64(value), expected);
+      const given = fromBase64(value);
+      // Every secret is compared, whichever matched first: the time taken does not say which one did.
+      let hit = false;
+      for (const one of expected) if (equalBytes(given, one)) hit = true;
+      return hit;
     } catch {
       return false;
     }
   });
   if (!matches) throw new ZimmerStackWebhookError("bad_signature", "The delivery's signature does not match");
 
-  try {
-    const event = JSON.parse(typeof rawBody === "string" ? rawBody : new TextDecoder().decode(rawBody)) as WebhookEvent;
-    if (!event || typeof event !== "object" || typeof event.id !== "string" || typeof event.type !== "string") throw new Error("not an event");
-    return event;
-  } catch {
-    throw new ZimmerStackWebhookError("bad_body", "The delivery is signed correctly but its body is not an event");
-  }
+  return { id, text: typeof rawBody === "string" ? rawBody : new TextDecoder().decode(rawBody) };
 }
