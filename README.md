@@ -1149,6 +1149,29 @@ office address are not held to the address's limit.
 | `idempotencyRetentionDays` | — | key | one request | 7 | how long an x-idempotency-key replays its first answer |
 | `maxSupportMessageChars` | — | request | one request | 5,000 | characters in one support ticket message, the first included (400 VALIDATION past it) |
 | `maxSupportTicketProperties` | — | request | one request | 200 | hotels one support ticket may name in propertyIds; past it send allProperties (400 VALIDATION) |
+
+**Our own two doors for outside sellers ("Open Channels" and "Rate Shopping"): the budgets (429 `RATE_LIMITED`) and caps a key of that programme meets beside the rows above. None is in the `RateLimit` headers; `GET /limits` answers them.**
+
+| `data.scope` | Programme | Per | Window | Quota | Counts |
+|---|---|---|---|---|---|
+| `connection-bookings` | Open Channels, Rate Shopping | connection (one hotel connected to one partner) | 60 s sliding | 20 | a booking site's new and changed bookings for one hotel (POST /site/bookings), and a Rate Shopping partner's new bookings there (POST /bookings). A cancellation is never counted and always passes (starting caps apply) |
+| `connection-new-bookings-day` | Open Channels, Rate Shopping | connection (one hotel connected to one partner) | rolling 24 hours | at least 50 | new bookings one hotel takes from one partner per ROLLING 24 HOURS (not per minute). At least this many; a larger hotel takes 5 for each of its rooms. A change and a cancellation are never counted (starting caps apply) |
+| `connection-bookable` | Open Channels | connection (one hotel connected to one partner) | 60 s sliding | 60 | POST /site/bookable for one hotel (starting caps apply) |
+| `connection-full-send` | Open Channels | connection (one hotel connected to one partner) | rolling hour | 1 | POST /site/full-send for one hotel: what changes is sent as it changes, so a full send is for a copy that was lost |
+| `partner-full-sends-day` | Open Channels | booking site (all its hotels) | rolling 24 hours | 24 | POST /site/full-send across all of one booking site's hotels per ROLLING 24 HOURS (not per minute) |
+| `partner-unknown-hotel-codes` | Open Channels | booking site (all its hotels) | rolling hour | 20 | hotel codes a booking site names on /site/* that no hotel connected to it holds (404 HOTEL_CODE_UNKNOWN each). Past it the answer is a wait, and guessing codes is recorded as a strike |
+| `partner-search` | Rate Shopping | Rate Shopping partner (all its hotels) | 60 s sliding | 600 | every /search/* call of one Rate Shopping partner, all its hotels together (starting caps apply) |
+| `connection-search` | Rate Shopping | connection (one hotel connected to one partner) | 60 s sliding | 120 | GET /search/hotels/{propertyId}/rooms and GET /search/hotels/{propertyId}/closed-dates of one partner on one hotel |
+| `connection-content` | Rate Shopping | connection (one hotel connected to one partner) | 60 s sliding | 30 | GET /content of one hotel by one Rate Shopping partner. contentVersion on GET /search/hotels and the content.updated webhook say when it moved: read it again only then |
+| `partner-certification` | Open Channels, Rate Shopping | partner (its test keys) | 60 s sliding | 30 | GET /sandbox/certification and POST /sandbox/certification/events together, every test key of one partner. These calls are not counted as your integration's by the certification itself |
+| `siteBookingMaxRooms` | Open Channels | request | one request | 20 | rooms in one POST /site/bookings message (400 VALIDATION past it) |
+| `siteBookingMaxNights` | Open Channels | request | one request | 90 | nights of the stay in one POST /site/bookings message or one POST /site/bookable (400 VALIDATION past it) |
+| `searchMaxNights` | Rate Shopping | request | one request | 30 | nights of the stay one search prices, on GET /search/hotels and GET /search/hotels/{propertyId}/rooms (400 VALIDATION past it) |
+| `searchPageMax` | Rate Shopping | request | one request | 50 | hotels on one page of GET /search/hotels; a larger limit is read as this one |
+| `searchPricedPageMax` | Rate Shopping | request | one request | 20 | hotels on one page of GET /search/hotels when a stay is priced (checkIn and checkOut given) |
+| `searchClosedDatesMaxNights` | Rate Shopping | request | one request | 184 | nights one GET /search/hotels/{propertyId}/closed-dates spans (400 VALIDATION past it) |
+
+Starting caps: A partner new to the programme starts under caps: until it has been live for 30 days and 50 clean bookings have passed (made since it went live, not cancelled, no strike against them), this budget is divided by 2 and it sells at most 10 hotels at once. ZimmerStack can lift the caps earlier.
 <!-- limits-table:end -->
 
 ## Options
@@ -1178,6 +1201,120 @@ in the partner portal under Developers. A hotel's owner makes one in Admin → D
 Guide: <https://docs.zimmerstack.com/guides/sandbox>
 
 <!-- doors:begin (generated; run `pnpm --dir apps/connect-sdk run generate`) -->
+## Open Channels
+
+Are you a booking site in the programme "Open Channels"? Then ZimmerStack calls your server, and you send us your
+bookings. Both ways use your own hotel, room and rate codes.
+
+**Our calls to you.** You register one https address. We POST to three paths under it:
+
+| Path | What it is |
+|---|---|
+| `/zimmerstack/test` | When a hotel's person types, on the hotel's ZimmerStack connect screen, the code the hotel has at your site; and when you type that code for your own test hotel in the partner portal. |
+| `/zimmerstack/rooms` | When the hotel's person opens the matching, and each time it is saved. |
+| `/zimmerstack/changes` | Whenever a room count, a price or a stay rule of a matched rate changes, and as a full send. |
+
+Check each call before you read it. `verifySiteCall` needs the body exactly as it arrived.
+
+```ts
+import { verifySiteCall } from "@zimmerstack/connect";
+
+// One handler for the three paths (a Next.js route is shown).
+export async function POST(req: Request) {
+  const call = await verifySiteCall(await req.text(), req.headers, process.env.ZIMMERSTACK_SITE_SECRET!);
+  if (call.call === "rooms") return Response.json({ ok: true, rooms: await myRooms(call.body.hotelCode) });
+  if (call.call === "changes") await storeOnce(call.messageId, call.body); // room counts, prices and stay rules
+  return Response.json({ ok: true });
+}
+```
+
+It throws `ZimmerStackWebhookError` when a call is not ours: answer 400. Taking the same messageId twice must be safe: answer { "ok": true } and change nothing.
+After you rotate the secret, pass the new one and the old one as a list for a day.
+
+**Your calls to us.** Use your company key of this programme.
+
+```ts
+import { ZimmerStack } from "@zimmerstack/connect";
+
+const zs = new ZimmerStack();
+const held = await zs.site.sendBooking({
+  "hotelCode": "SF-LANTERN",
+  "reservationNumber": "SF-884213",
+  "status": "new",
+  "checkIn": "2026-12-24",
+  "checkOut": "2026-12-26",
+  "currency": "INR",
+  "guest": {
+    "name": "Asha Verma",
+    "phone": "+919876543210",
+    "email": "asha@example.com"
+  },
+  "rooms": [
+    {
+      "roomCode": "DLX",
+      "rateCode": "BB",
+      "adults": 2,
+      "nightlyPrices": [
+        {
+          "date": "2026-12-24",
+          "price": "4500.00"
+        },
+        {
+          "date": "2026-12-25",
+          "price": "5200.00"
+        }
+      ]
+    }
+  ],
+  "commission": "1455.00"
+});
+held.outcome; // APPLIED, REPEAT (we already had it) or HELD (it waits for the hotel's desk)
+```
+
+| Call | What it does |
+|---|---|
+| `zs.site.sendBooking(message)` | A booking, its change or its cancellation: one message shape, under your own reservation number. |
+| `zs.site.readBooking(hotelCode, reservationNumber)` | What we hold for one of your reservations. |
+| `zs.site.bookable(stay)` | Would this stay be bookable now? Advice only: nothing is held. |
+| `zs.site.fullSend(hotelCode)` | Ask for a hotel's whole calendar again, when you lost your copy. Never on a timer. |
+
+If `sendBooking` fails with a network error, send the same message again. A message we already took changes nothing.
+The guest pays at the hotel.
+
+## Rate Shopping
+
+Are you a partner in the programme "Rate Shopping"? Then you store nothing. You ask at the moment a traveller searches,
+and you book at the price you were given. This is not a tool to watch other hotels' prices. It is for selling
+rooms to guests.
+
+```ts
+import { ZimmerStack } from "@zimmerstack/connect";
+
+const zs = new ZimmerStack(); // your company key of this programme
+const stay = { checkIn: "2026-12-24", checkOut: "2026-12-26", adults: 2 };
+const { hotels } = await zs.search.hotels(stay);
+const { offers } = await zs.search.rooms(hotels[0]!.propertyId, stay);
+const content = await zs.forProperty(hotels[0]!.propertyId).content.get();
+```
+
+| Call | What it does |
+|---|---|
+| `zs.search.hotels(query)` | The hotels that switched you on. With a stay, each one's cheapest offer. |
+| `zs.search.rooms(propertyId, stay)` | Every room and rate plan that fits, with each night's price and the total. |
+| `zs.search.closedDates(propertyId, range)` | The nights a traveller cannot pick, for a calendar. |
+| `zs.forProperty(propertyId).content.get()` | The hotel's words, photos and cancellation rules. |
+| `zs.forProperty(propertyId).bookings.create(body)` | The booking, at the total you were given. |
+
+**Certification.** It is judged from our own record of your test hotel. Read where it stands with
+`zs.sandbox.certification.get()`, and press a test button with `zs.sandbox.certification.press(event)`. Your AI tool
+can do both through the helper below: it gets three more tools for this, on your test key only.
+
+| Tool | What the agent gets |
+|---|---|
+| `zimmerstack_sandbox_certification` | Where your certification stands: every check, and the test buttons. |
+| `zimmerstack_sandbox_certification_event` | One test button pressed, by its id. It never takes an address. |
+| `zimmerstack_sandbox_certification_check` | One check, judged again and answered by its id. |
+
 <!-- doors:end -->
 
 ## For AI coding agents

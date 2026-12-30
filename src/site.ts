@@ -2,7 +2,7 @@ import { SITE_CALLS, SITE_CALL_SIGNING, type SiteCallBodies, type SiteCallName }
 import { ZimmerStackWebhookError, header, verifySigned, type HeaderBag } from "./webhooks.ts";
 
 /**
- * For a booking site's own server (the programme "For booking sites"): checking one of the three calls
+ * For a booking site's own server (the programme "Open Channels"): checking one of the three calls
  * ZimmerStack makes to the address the site registered.
  *
  *   POST {your address}/zimmerstack/test      is this hotel code yours?

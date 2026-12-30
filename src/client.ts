@@ -308,7 +308,7 @@ export const KEYED_WRITES: ReadonlySet<string> = new Set(["POST /bookings/{booki
 /**
  * Routes about the partner's own company: they read no X-ZS-Property, so the client sends none. The last three
  * are our own two doors for outside sellers and their certification: a booking site names its hotel by its own
- * code in the message, a live-search partner by the hotel's id in the address.
+ * code in the message, a Rate Shopping partner by the hotel's id in the address.
  */
 const COMPANY_ROUTES = ["/webhook-endpoints", "/connect-links", "/billing", "/support-tickets", "/site", "/search", "/sandbox/certification"] as const;
 
@@ -358,7 +358,7 @@ const PER_CHANNEL_BUDGETS = ["full-sync-hour"] as const;
  * is. So the client never holds a write back for one of these: it sends, and reports what the API answers.
  * The per-channel budgets above are never held back either, for their own reason.
  *
- * So are the two budgets that count a seller's bookings at one hotel (a booking site's messages, a live-search
+ * So are the two budgets that count a seller's bookings at one hotel (a booking site's messages, a Rate Shopping
  * partner's new bookings): a CANCELLATION is never counted against them and always passes, and a booking
  * site's cancellation travels on the same operation as its new bookings. A refusal for one of them must never
  * make the client hold a cancellation back, so it is not remembered: the refused message waits out its own
@@ -2391,10 +2391,10 @@ export class ZimmerStack {
       this.request("POST /direct-bookings/{bookingId}/no-show", { path: { bookingId }, body, ...options }),
   };
 
-  /* ── our own two doors for sellers outside the channel manager: a booking site, and a live-search partner ── */
+  /* ── our own two doors for sellers outside the channel manager: a booking site, and a Rate Shopping partner ── */
 
   /**
-   * A booking site's four calls to ZimmerStack (the programme "For booking sites"), with its COMPANY key of
+   * A booking site's four calls to ZimmerStack (the programme "Open Channels"), with its COMPANY key of
    * that programme. Every call speaks in the site's own codes: the hotel's code at the site (`hotelCode`), its
    * room and rate codes, its own reservation number. No hotel is named with `forProperty`: a hotel is reached
    * only once its own person connected the site and typed that code. The three calls ZimmerStack makes to the
@@ -2457,8 +2457,8 @@ export class ZimmerStack {
   };
 
   /**
-   * A live-search partner's three reads (the programme "Live search API"), with its COMPANY key of that
-   * programme: ask at the moment a traveller searches, and keep no price or room count beyond that search. A
+   * The three reads of a partner in the programme "Rate Shopping", with its COMPANY key of that programme:
+   * ask at the moment a traveller searches, and keep no price or room count beyond that search. A
    * hotel is named by its id, never with `forProperty`. The hotel's content and the booking itself are the
    * API's own routes for one hotel: `zs.forProperty(propertyId).content.get()` and
    * `zs.forProperty(propertyId).bookings.create(body)`, then `.bookings.modify` and `.bookings.cancel`.
@@ -2557,7 +2557,7 @@ export class ZimmerStack {
       clear: (options?: ReadOptions): Promise<SandboxFaultView> => this.request("DELETE /sandbox/faults", options),
     },
     /**
-     * Certification, for a partner of "For booking sites" or the "Live search API", with that programme's TEST
+     * Certification, for a partner of "Open Channels" or "Rate Shopping", with that programme's TEST
      * company key only (any other key is refused by the API). It is the partner portal's Certification page by
      * API: judged from ZimmerStack's own record of your test hotel, with no form and no meeting.
      */
@@ -2575,7 +2575,7 @@ export class ZimmerStack {
       /**
        * Press one test button by its id (`buttons[].id` of `get()`). For a booking site, ZimmerStack sends a
        * real, signed `changes` call to the address you REGISTERED for your test hotel: no call can name an
-       * address or a hotel. For a live-search partner the one button closes a night on your test hotel, so your
+       * address or a hotel. For a Rate Shopping partner the one button closes a night on your test hotel, so your
        * next search must not offer it. `ok: false` is an answer, not an error: `said` tells what happened. A
        * button pressed twice is two presses, so the client never sends it again by itself.
        *

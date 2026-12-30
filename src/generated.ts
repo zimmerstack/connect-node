@@ -2,7 +2,7 @@
 // Do not edit: change the contract, then run `pnpm --dir apps/connect-sdk run generate`.
 
 /** This package's version, sent as the user agent so ZimmerStack can tell which client a request came from. */
-export const SDK_VERSION = "1.3.0";
+export const SDK_VERSION = "1.3.1";
 /** Where the API lives. The key is sent nowhere else. */
 export const API_ORIGIN = "https://api.zimmerstack.com";
 export const API_PREFIX = "/api/v1/connect-api/v1";
@@ -1394,7 +1394,7 @@ export interface Booking {
     /** MAJOR units, two decimals: the part of the lines added on top; already inside totalAmount */
     addedToTotal: string;
   };
-  /** Only on a booking a booking site or a live-search partner made (x-zimmerstack.programmes); absent on every other booking. true: the booking was taken for a night with no room free, because the guest already held the seller's confirmation, and the hotel has been alerted. false: every night had a room */
+  /** Only on a booking a booking site or a Rate Shopping partner made (x-zimmerstack.programmes); absent on every other booking. true: the booking was taken for a night with no room free, because the guest already held the seller's confirmation, and the hotel has been alerted. false: every night had a room */
   oversold?: boolean;
   /** Only on a booking whose guest's details the hotel has removed: when it did (ISO 8601, UTC). guest.name then reads "Guest removed", guest.phone is empty and guest.email is null. The stay and the money are unchanged. No webhook announces it: you learn of it on your next read. Absent on every other booking */
   guestDetailsRemovedAt?: string;
@@ -1471,7 +1471,7 @@ export interface BookingsList {
       /** MAJOR units, two decimals: the part of the lines added on top; already inside totalAmount */
       addedToTotal: string;
     };
-    /** Only on a booking a booking site or a live-search partner made (x-zimmerstack.programmes); absent on every other booking. true: the booking was taken for a night with no room free, because the guest already held the seller's confirmation, and the hotel has been alerted. false: every night had a room */
+    /** Only on a booking a booking site or a Rate Shopping partner made (x-zimmerstack.programmes); absent on every other booking. true: the booking was taken for a night with no room free, because the guest already held the seller's confirmation, and the hotel has been alerted. false: every night had a room */
     oversold?: boolean;
     /** Only on a booking whose guest's details the hotel has removed: when it did (ISO 8601, UTC). guest.name then reads "Guest removed", guest.phone is empty and guest.email is null. The stay and the money are unchanged. No webhook announces it: you learn of it on your next read. Absent on every other booking */
     guestDetailsRemovedAt?: string;
@@ -5467,7 +5467,7 @@ export interface LiveSearchBookingModify {
 
 export interface Certification {
   programme: "BOOKING_SITES" | "LIVE_SEARCH";
-  /** The programme's public name: "For booking sites", "Live search API" */
+  /** The programme's public name: "Open Channels", "Rate Shopping" */
   programmeName: string;
   run: {
     id: number;
@@ -5717,15 +5717,15 @@ export interface Operations {
   "POST /site/bookable": { path: undefined; query: undefined; body: SiteBookable; response: SiteBookableAnswer };
   /** Ask for a hotel's whole calendar again (a booking site) */
   "POST /site/full-send": { path: undefined; query: undefined; body: SiteFullSend; response: SiteFullSendAccepted };
-  /** The hotels that switched you on (a live-search partner) */
+  /** The hotels that switched you on (a Rate Shopping partner) */
   "GET /search/hotels": { path: undefined; query: { checkIn?: string; checkOut?: string; adults?: number; children?: number; rooms?: number; onlyAvailable?: "true" | "false"; city?: string; country?: string; lat?: number; lng?: number; radiusKm?: number; limit?: number; after?: number }; body: undefined; response: SearchHotels };
-  /** Price a stay at one hotel (a live-search partner) */
+  /** Price a stay at one hotel (a Rate Shopping partner) */
   "GET /search/hotels/{propertyId}/rooms": { path: { propertyId: string | number }; query: { checkIn: string; checkOut: string; adults?: number; children?: number; rooms?: number }; body: undefined; response: SearchRooms };
-  /** The nights a traveller cannot pick at one hotel (a live-search partner) */
+  /** The nights a traveller cannot pick at one hotel (a Rate Shopping partner) */
   "GET /search/hotels/{propertyId}/closed-dates": { path: { propertyId: string | number }; query: { from?: string; to?: string }; body: undefined; response: SearchClosedDates };
-  /** Where your certification stands (a booking site or a live-search partner, test keys only) */
+  /** Where your certification stands (a booking site or a Rate Shopping partner, test keys only) */
   "GET /sandbox/certification": { path: undefined; query: undefined; body: undefined; response: Certification };
-  /** Press one certification test button (a booking site or a live-search partner, test keys only) */
+  /** Press one certification test button (a booking site or a Rate Shopping partner, test keys only) */
   "POST /sandbox/certification/events": { path: undefined; query: undefined; body: CertificationEvent; response: CertificationEventResult };
 }
 export type OperationKey = keyof Operations;
@@ -5842,16 +5842,16 @@ export const OPERATIONS: Record<OperationKey, { idempotent: boolean; bodyRequire
 
 /* ── our own two doors for sellers outside the channel manager ── */
 
-/** The two programmes a partner joins: "For booking sites" (we send, the site stores) and the "Live search API" (the partner asks at search time). */
+/** The two programmes a partner joins: "Open Channels" (we send, the site stores) and "Rate Shopping" (the partner asks at search time). */
 export const PROGRAMMES = [
   {
     "programme": "BOOKING_SITES",
-    "name": "For booking sites",
+    "name": "Open Channels",
     "door": "push"
   },
   {
     "programme": "LIVE_SEARCH",
-    "name": "Live search API",
+    "name": "Rate Shopping",
     "door": "pull"
   }
 ] as const;

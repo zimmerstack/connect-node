@@ -30,8 +30,8 @@ import { TOPICS, describeOperation, describeTopic, describeType, findOperation, 
  *   zimmerstack_sandbox_fault     make the sandbox's pretend channel refuse, throttle or go down; end it; read it
  *   zimmerstack_sandbox_close     close a room type on the sandbox everywhere, or reopen it
  *
- * Three more exist for a partner of one of our own two doors for outside sellers ("For booking sites", the
- * "Live search API"), and are listed only while a programme's switch is on (./programmes.generated.ts, a copy
+ * Three more exist for a partner of one of our own two doors for outside sellers ("Open Channels", "Rate
+ * Shopping"), and are listed only while a programme's switch is on (./programmes.generated.ts, a copy
  * of packages/mcp-setup's two literals). While both are off this server lists the twelve above and names no
  * route of a door, so what an API partner's AI tool reads is what it always read:
  *
@@ -93,8 +93,8 @@ const MAX_TEXT = 24_000;
 
 /** Which of the two programmes for outside sellers is open. Both are closed until the owner opens one. */
 const OPEN: Record<Programme, boolean> = { BOOKING_SITES: BOOKING_SITES_OPEN, LIVE_SEARCH: LIVE_SEARCH_OPEN };
-/** The open programmes by their public names, as a sentence names them: `"For booking sites" or the "Live search API"`. */
-const OPEN_DOORS = PROGRAMMES.filter((entry) => OPEN[entry.programme]).map((entry) => `"${entry.name}"`).join(" or the ");
+/** The open programmes by their public names, as a sentence names them: `"Open Channels" or "Rate Shopping"`. */
+const OPEN_DOORS = PROGRAMMES.filter((entry) => OPEN[entry.programme]).map((entry) => `"${entry.name}"`).join(" or ");
 /** An operation is told unless it belongs to a programme and every programme it belongs to is closed. */
 const told = (key: OperationKey): boolean => PROGRAMME_OPERATIONS[key]?.some((programme) => OPEN[programme]) ?? true;
 
@@ -104,7 +104,7 @@ const WRITES = (Object.keys(OPERATIONS) as OperationKey[]).filter((key) => told(
 /** What pressing a test button does, said for the open programmes only: a closed door is not described either. */
 const BUTTON_DOES = [
   OPEN.BOOKING_SITES ? "For a booking site, ZimmerStack sends a real, signed message built from the test hotel's own values to the address the partner REGISTERED for its test hotel in the partner portal." : "",
-  OPEN.LIVE_SEARCH ? "For a live-search partner, the one button closes a night on its test hotel, so its next search must not offer it." : "",
+  OPEN.LIVE_SEARCH ? "For a Rate Shopping partner, the one button closes a night on its test hotel, so its next search must not offer it." : "",
 ]
   .filter(Boolean)
   .join(" ");

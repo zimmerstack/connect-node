@@ -3,5 +3,5 @@
 // The two programme switches, copied from packages/mcp-setup/src/index.ts (BOOKING_SITES_OPEN, LIVE_SEARCH_OPEN).
 // The MCP server (src/mcp/server.ts) lists a programme's tools and routes only while its switch is on.
 
-export const BOOKING_SITES_OPEN = false as boolean;
-export const LIVE_SEARCH_OPEN = false as boolean;
+export const BOOKING_SITES_OPEN = true as boolean;
+export const LIVE_SEARCH_OPEN = true as boolean;
