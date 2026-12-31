@@ -2,7 +2,7 @@
 // Do not edit: change the contract, then run `pnpm --dir apps/connect-sdk run generate`.
 
 /** This package's version, sent as the user agent so ZimmerStack can tell which client a request came from. */
-export const SDK_VERSION = "1.3.1";
+export const SDK_VERSION = "1.3.2";
 /** Where the API lives. The key is sent nowhere else. */
 export const API_ORIGIN = "https://api.zimmerstack.com";
 export const API_PREFIX = "/api/v1/connect-api/v1";
@@ -5236,7 +5236,7 @@ export interface BookingSiteDeclarations {
 }
 
 export interface SearchHotels {
-  /** The hotels that switched you on and are ready to be shown, by id */
+  /** The hotels that switched you on and are ready to sell, by id */
   hotels: Array<{
     /** The hotel's id: X-ZS-Property on GET /content and POST /bookings, and {propertyId} in the two calls below */
     propertyId: number;

@@ -2465,7 +2465,7 @@ export class ZimmerStack {
    */
   readonly search = {
     /**
-     * The hotels that switched you on and are ready to be shown, with the version of each one's content. With
+     * The hotels that switched you on and are ready to sell, with the version of each one's content. With
      * `checkIn` and `checkOut`, each also says whether anything can be booked for that stay and its cheapest
      * offer. Follow `next` with `after` for the next page.
      *
