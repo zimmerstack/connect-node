@@ -224,7 +224,7 @@ const EVERY_KEYS_TOOLS = [
       properties: {
         operation: { type: "string", enum: READS, description: "The read to make." },
         path: objectOf('Values for the {names} in the operation, e.g. { "batchId": "…" }.'),
-        query: objectOf('Query values, e.g. { "from": "2026-12-01", "to": "2026-12-14" }. Dates are YYYY-MM-DD.'),
+        query: objectOf('Query values, e.g. { "from": "YYYY-MM-DD", "to": "YYYY-MM-DD" }.'),
         propertyId: { type: "integer", minimum: 1, description: "A software vendor's company key only: the hotel to act on (GET /properties lists them)." },
       },
       required: ["operation"],
@@ -339,7 +339,7 @@ const EVERY_KEYS_TOOLS = [
       properties: {
         write: { type: "string", enum: DRY_RUNS, description: "Which write to preview." },
         updates: { type: "array", items: { type: "object", additionalProperties: true }, description: "For availability, rates and restrictions: the updates, exactly as PUT /availability, PUT /rates or PUT /restrictions take them (zimmerstack_reference shows each)." },
-        body: objectOf('For close and reopen: { "roomTypeId": 412, "dateFrom": "2026-12-30", "dateTo": "2027-01-02" }, optionally "days", and for reopen "available".'),
+        body: objectOf('For close and reopen: { "roomTypeId": 412, "dateFrom": "YYYY-MM-DD", "dateTo": "YYYY-MM-DD" }, optionally "days", and for reopen "available".'),
         propertyId: { type: "integer", minimum: 1, description: "A software vendor's company key only: the sandbox to preview on." },
       },
       required: ["write"],

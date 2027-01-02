@@ -924,8 +924,8 @@ let handoff: Core | undefined;
  * import { ZimmerStack } from "@zimmerstack/connect";
  *
  * const zs = new ZimmerStack();                       // reads ZIMMERSTACK_CONNECT_KEY
- * const grid = await zs.grid.load("2026-12-01", "2026-12-14");
- * await zs.grid.save({ rates: [{ ratePlanId: 901, date: "2026-12-24", rate: 5200 }] });
+ * const grid = await zs.grid.load("YYYY-MM-DD", "YYYY-MM-DD");
+ * await zs.grid.save({ rates: [{ ratePlanId: 901, date: "YYYY-MM-DD", rate: 5200 }] });
  *
  * Make one per process and reuse it: the pace it keeps is per instance.
  */
@@ -1932,7 +1932,7 @@ export class ZimmerStack {
      * either way. A room type made on ZimmerStack's own screens has no ref: name it by its id.
      *
      * @example
-     * await zs.availability.set([{ roomTypeRef: "rt-deluxe", dateFrom: "2026-12-24", dateTo: "2026-12-26", available: 3 }]);
+     * await zs.availability.set([{ roomTypeRef: "rt-deluxe", dateFrom: "YYYY-MM-DD", dateTo: "YYYY-MM-DD", available: 3 }]);
      */
     set: (updates: AvailabilityWrite["updates"], options?: WriteOptions) => this.#writeAll("PUT /availability", updates, options),
     /**
@@ -1946,7 +1946,7 @@ export class ZimmerStack {
      * counts nothing against the hour and day budgets. To read the calendar use `get`.
      *
      * @example
-     * const [preview] = await zs.availability.dryRun([{ roomTypeId: 412, dateFrom: "2026-12-31", dateTo: "2026-12-31", available: 0 }]);
+     * const [preview] = await zs.availability.dryRun([{ roomTypeId: 412, dateFrom: "YYYY-MM-DD", dateTo: "YYYY-MM-DD", available: 0 }]);
      * if (preview?.verdict === "would-write") await zs.availability.set(updates);
      */
     dryRun: (updates: AvailabilityWrite["updates"], options?: ReadOptions): Promise<WritePreview[]> => this.#previewAll("PUT /availability", updates, options),
@@ -1962,7 +1962,7 @@ export class ZimmerStack {
      * integration is paused or out of budget (`lane: true`): a hotel must never oversell.
      *
      * @example
-     * const closed = await zs.availability.close({ roomTypeId: 412, dateFrom: "2026-12-30", dateTo: "2027-01-02" });
+     * const closed = await zs.availability.close({ roomTypeId: 412, dateFrom: "YYYY-MM-DD", dateTo: "YYYY-MM-DD" });
      * for (const gap of closed.notReached) console.log(gap.what, gap.reason, gap.message);
      */
     close: async (body: CloseRequest, options?: WriteOptions): Promise<CloseDone> => (await this.request("POST /availability/close", { body: realOnly("close", body), ...options })) as CloseDone,
@@ -1978,7 +1978,7 @@ export class ZimmerStack {
      * like any other write while your integration is paused.
      *
      * @example
-     * const reopened = await zs.availability.reopen({ roomTypeId: 412, dateFrom: "2026-12-30", dateTo: "2027-01-02", available: 3 });
+     * const reopened = await zs.availability.reopen({ roomTypeId: 412, dateFrom: "YYYY-MM-DD", dateTo: "YYYY-MM-DD", available: 3 });
      */
     reopen: async (body: ReopenRequest, options?: WriteOptions): Promise<CloseDone> => (await this.request("POST /availability/reopen", { body: realOnly("reopen", body), ...options })) as CloseDone,
     /** What `reopen` would do, and nothing is done. */
@@ -2059,7 +2059,7 @@ export class ZimmerStack {
      * plans. See `zs.availability.dryRun` for what it costs.
      *
      * @example
-     * const [preview] = await zs.restrictions.dryRun([{ ratePlanId: 901, dateFrom: "2026-12-31", dateTo: "2026-12-31", stopSell: true }]);
+     * const [preview] = await zs.restrictions.dryRun([{ ratePlanId: 901, dateFrom: "YYYY-MM-DD", dateTo: "YYYY-MM-DD", stopSell: true }]);
      * for (const notice of noticesOf(preview)) console.log(notice.code, notice.message, notice.action);
      */
     dryRun: (updates: RestrictionsWrite["updates"], options?: ReadOptions): Promise<WritePreview[]> => this.#previewAll("PUT /restrictions", updates, options),
@@ -2084,7 +2084,7 @@ export class ZimmerStack {
      * two; the rate plan, when you name one, by `ratePlanId` or by `ratePlanRef`.
      *
      * @example
-     * const night = await zs.explain.night({ roomTypeId: 412, date: "2026-12-31" });
+     * const night = await zs.explain.night({ roomTypeId: 412, date: "YYYY-MM-DD" });
      * for (const sentence of night.summary) console.log(sentence);
      */
     night: (
@@ -2124,20 +2124,39 @@ export class ZimmerStack {
      */
     set: (closed: boolean, options?: WriteOptions): Promise<NewDatesSwitched> => this.request("PUT /new-dates", { body: { closed }, ...options }),
     /**
-     * Choose how far ahead this hotel's dates open: 365 days, or 500. Only a hotel that runs the
-     * ZimmerStack PMS chooses (`opensDaysAheadChoices` of `zs.newDates.get()` says so); a hotel on the
-     * channel manager alone always has 500 days and answers 409 PMS_NOT_AVAILABLE. With 500, the dates
-     * between a year and 500 days ahead are priced first, at each rate plan's standing price, and open at
-     * the next nightly run (closed, where the hotel's new dates open closed); `opensDaysAheadPending` reads
-     * 500 until then. Refused with 409 CATALOG_CONFLICT while a rate plan has no price of its own
-     * (`details.ratePlanIds`). With 365, the dates more than a year ahead that nobody gave a count are
-     * closed again; bookings already taken there stay. Scope ari:write.
+     * Choose how far ahead this hotel's dates run, from the hotel's own `opensDaysAheadChoices`
+     * (`zs.newDates.get()`). Any other number is 400 VALIDATION (`details.opensDaysAheadChoices` lists
+     * them), and an empty list (a sandbox or test hotel, a hotel that is not live for your software yet)
+     * is 409 PMS_NOT_AVAILABLE.
+     *
+     * A hotel whose room count the channel manager keeps chooses the length of its calendar: 500 days,
+     * or 730 (two years). With 730 the calendar is lengthened at the next nightly run: dates 501 to 730
+     * come onto it closed, at each rate plan's standing price, and stay closed until you send a count for
+     * them (`zs.availability.set`). `opensDaysAheadPending` reads 730 until then; after it,
+     * `opensDaysAhead` and the `horizonDays` of `zs.property.get()` read 730. Back to 500 closes every
+     * date past day 500 at once, and a nightly run then shortens the calendar and drops the counts,
+     * prices and stay rules written for those dates; it is refused with 409 BOOKINGS_PAST_THE_CALENDAR
+     * while a booking holds a night past day 500 (`details.bookings`, `details.lastNight`).
+     *
+     * A hotel that runs the ZimmerStack PMS chooses how far ahead its dates open: 365 days, or 500. With
+     * 500, the dates between a year and 500 days ahead are priced first, at each rate plan's standing
+     * price, and open at the next nightly run (closed, where the hotel's new dates open closed);
+     * `opensDaysAheadPending` reads 500 until then. With 365, the dates more than a year ahead that nobody
+     * gave a count are closed again; bookings already taken there stay.
+     *
+     * The larger number is refused with 409 CATALOG_CONFLICT while a rate plan has no price of its own
+     * (`details.ratePlanIds`), and with 409 ARI_NOT_AUTHORITATIVE when the call says the hotel is not
+     * live yet (`beforeGoLive`): it puts more dates on the calendar, so it waits for go-live. The smaller
+     * number only closes, and is never held by that. Scope ari:write.
      *
      * @example
-     * const rule = await zs.newDates.setDaysAhead(500);
-     * if (rule.opensDaysAheadPending === 500) console.log("the dates past the year are being priced");
+     * const rule = await zs.newDates.get();
+     * if (rule.opensDaysAheadChoices.includes(730) && rule.opensDaysAhead !== 730) {
+     *   const asked = await zs.newDates.setDaysAhead(730);
+     *   if (asked.opensDaysAheadPending === 730) console.log("two years from the next nightly run");
+     * }
      */
-    setDaysAhead: (opensDaysAhead: 365 | 500, options?: WriteOptions): Promise<NewDatesSwitched> =>
+    setDaysAhead: (opensDaysAhead: 365 | 500 | 730, options?: WriteOptions): Promise<NewDatesSwitched> =>
       this.request("PUT /new-dates", { body: { opensDaysAhead }, ...options }),
   };
 
@@ -2470,7 +2489,7 @@ export class ZimmerStack {
      * offer. Follow `next` with `after` for the next page.
      *
      * @example
-     * const { hotels } = await zs.search.hotels({ checkIn: "2026-12-24", checkOut: "2026-12-26", adults: 2, city: "Panaji" });
+     * const { hotels } = await zs.search.hotels({ checkIn: "YYYY-MM-DD", checkOut: "YYYY-MM-DD", adults: 2, city: "Panaji" });
      */
     hotels: (query?: Op<"GET /search/hotels">["query"], options?: DoorOptions): Promise<SearchHotels> => this.request("GET /search/hotels", { query, ...options }),
     /**
@@ -2479,7 +2498,7 @@ export class ZimmerStack {
      * the cancellation rules. Read at this moment and held nowhere: book at the `total` it gives.
      *
      * @example
-     * const { offers } = await zs.search.rooms(61, { checkIn: "2026-12-24", checkOut: "2026-12-26", adults: 2 });
+     * const { offers } = await zs.search.rooms(61, { checkIn: "YYYY-MM-DD", checkOut: "YYYY-MM-DD", adults: 2 });
      */
     rooms: (propertyId: number, stay: NonNullable<Op<"GET /search/hotels/{propertyId}/rooms">["query"]>, options?: DoorOptions): Promise<SearchRooms> =>
       this.request("GET /search/hotels/{propertyId}/rooms", { path: { propertyId }, query: stay, ...options }),

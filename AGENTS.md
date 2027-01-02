@@ -173,8 +173,10 @@ hotel gets more, and `zs.limits.get()` says exactly.
   is a COUNT: it closes the room type everywhere, and an OTA cancellation or your next count moves it. To
   close a room type and keep it closed, do both in one call: `zs.availability.close` (below). Say which
   of these a button does. Never a zero price.
-- Writes may reach 500 days ahead. A write is accepted (202) when it is in ZimmerStack's record; it
-  reaches the channels in seconds to minutes. `zs.sync.get()` says how far along it is.
+- Writes may reach 500 days ahead, and 730 at a hotel whose calendar runs two years: read
+  `horizonDays` on `zs.property.get()`, which is the hotel's own, and never assume the longer one. A
+  write is accepted (202) when it is in ZimmerStack's record; it reaches the channels in seconds to
+  minutes. `zs.sync.get()` says how far along it is.
 
 ## Sent is not held: read what comes back
 
@@ -233,9 +235,17 @@ hotel gets more, and `zs.limits.get()` says exactly.
   (0 rooms until a count is written for it); `set(false)` makes it open for sale again. It changes new
   dates only, never a date already on the calendar, and the hotel's own people can switch it too. Call
   `set` from a person's choice or a setting of your product, never to close dates that are on sale:
-  that is `zs.availability.close`. A hotel that runs the ZimmerStack PMS also chooses how far ahead
-  its dates open: `zs.newDates.setDaysAhead(500)`, or `365`. That too is the hotel's choice: call it
-  from a person's choice, never on your own.
+  that is `zs.availability.close`.
+- A hotel also chooses how far ahead its dates run, from its own `opensDaysAheadChoices`
+  (`zs.newDates.get()`). A hotel whose room count the channel manager keeps chooses the length of its
+  calendar: 500 days, or 730 (two years) with `zs.newDates.setDaysAhead(730)`. The
+  longer calendar starts at the next nightly run (`opensDaysAheadPending` reads 730 until then); its new
+  dates come closed and stay closed until you send their counts. Going back to 500 closes every date
+  past day 500 and drops what was written for them, and is refused (409
+  `BOOKINGS_PAST_THE_CALENDAR`) while a booking holds a night there. A hotel that runs the ZimmerStack
+  PMS chooses how far ahead its dates open: 365 days, or 500. Either way it is the hotel's
+  choice: call it from a person's choice, never on your own, and say what going back drops before
+  they choose it.
 
 ## Bookings and events: the webhook is the nudge, the log is the truth
 
@@ -595,13 +605,13 @@ hotel gets more, and `zs.limits.get()` says exactly.
   `zs.search.closedDates(propertyId, range)` (the nights a traveller cannot pick, for a calendar), then
   `zs.forProperty(propertyId).bookings.create(body)`, and `.bookings.modify` and `.bookings.cancel` for a booking you made.
 - Ask again at search time: keep no price and no room count of ours beyond the search that asked for it. The price and the rooms free are read from our record at the moment of asking, so what you show is what the hotel sells now.
-- Only a hotel whose own person switched you on, and only while it is ready to sell: it has a rate plan, and a cancellation policy on every rate plan. A hotel that stops being ready leaves the list within minutes; one whose own calendar is paused for you is left out. A description, photos and a point on the map are advised to the hotel and never a condition. Where it has none, GET /content answers description null, an empty list of images or location null, and a search by lat, lng and radiusKm does not find a hotel with no point. Your own test hotel is the one exception: your test key lists it whatever it holds. It is born with a description, amenities, house rules and a point on the map, all made up, and with no photos.
+- Only a hotel whose own person switched you on, and only while it is ready to sell: it has a rate plan, and a cancellation policy on every rate plan. A hotel that stops being ready leaves the list within minutes; one whose own calendar is paused for you is left out. Either can come back, and keeps its page on your side until then. A description, photos and a point on the map are advised to the hotel and never a condition. Where it has none, GET /content answers description null, an empty list of images or location null, and a search by lat, lng and radiusKm does not find a hotel with no point. Your own test hotel is the one exception: your test key lists it whatever it holds. It is born with a description, amenities, house rules and a point on the map, all made up, and with no photos.
 - The price is the price the hotel's other booking sites get, with the hotel's own rule for you applied when it set one, tax inside, in the hotel's currency. GET /rates answers the same price for a Rate Shopping key; plane=website is not part of this door (400 VALIDATION). A room count is never above what the hotel has left to sell: the rooms free where it counts its own rooms, and what its channel manager holds where that keeps the count.
 - POST /bookings is the API's own route, with X-ZS-Property naming the hotel: one nightly rate a room, so send the offer's total divided by its nights, to the hundredth. The booking is written as an OTA booking under your name, where the hotel's other OTA bookings are. A night that sold out between your search and your booking is still taken: the answer says oversold: true and the hotel is alerted. A booking for a night that already had no room free for some minutes, long enough for a new search to have said so, is a strike. No payment is recorded: a request with payment is 403 PAYMENT_NOT_ALLOWED. externalReference is your own reservation number; the same one again answers the same booking with replay: true. You may state your commission for the stay (commission). Stated: the hotel sees it on the booking as your figure. Not stated: the hotel sees none.
 - With X-ZS-Property a Rate Shopping key reads GET /property, /catalog, /content, /availability, /rates, /restrictions and /limits, and works with its own bookings (GET /bookings, GET /bookings/{bookingId}, POST /bookings, POST /bookings/{bookingId}/modify and /cancel). Every other route answers 404 ROUTE_NOT_FOUND: a hotel's other sellers, its sync state and every write of a price or a room count are not part of this door.
 - A search prices a stay of at most 30 nights, from today on the hotel's clock and inside the next 365 days. One page of GET /search/hotels holds at most 50 hotels, 20 when a stay is priced. A closed-dates read answers 90 nights. Add the parameter to for more, at most 184 nights.
 - Your live company webhook endpoint can hear that something changed at a hotel that switched you on, so you search again: ari.availability.changed, ari.rates.changed, ari.restrictions.changed and content.updated. Each is a notice, never a value. Beside these and the events of a booking you made yourself, nothing of the hotel reaches you, and never another seller's booking.
-- When a hotel disconnects you it leaves the list at once and its routes answer 404 PROPERTY_NOT_FOUND, except for your own bookings there: they can still be read, changed and cancelled.
+- When a hotel disconnects you it leaves the list at once and its routes answer 404 PROPERTY_NOT_FOUND, GET /content among them: that is when its content comes down. Your own bookings there can still be read, changed and cancelled.
 - What your side does, saved once in the partner portal; certification does not pass without it.
 - What the API refuses, as `err.code`: 404 PROPERTY_NOT_FOUND: not a hotel that switched you on (one answer for every case). 400 VALIDATION: dates that are missing, out of order, in the past, past the year the hotel sells or longer than a search prices; an unknown query parameter. 429 RATE_LIMITED: data.scope partner-search (all your searches), connection-search (one hotel's) or connection-content (GET /content of one hotel), with Retry-After (limitsTable.rows, programme LIVE_SEARCH).
 

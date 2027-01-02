@@ -103,12 +103,18 @@ breakfast.id; // name it when you set prices and stay rules
 price of one rate plan on each night. Send both for three nights.
 
 ```ts
+import { addDays } from "@zimmerstack/connect";
+
+// A date is "YYYY-MM-DD". The first night is 30 days from today: a night that has passed is refused.
+const dateFrom = addDays(new Date().toISOString().slice(0, 10), 30);
+const dateTo = addDays(dateFrom, 2);
+
 // Rooms left to sell name a room type's id. The Deluxe Room was born with the hotel, so read its id.
 const deluxe = (await hotel.roomTypes.list()).find((room) => room.ref === "rt-deluxe")!;
-await hotel.availability.set([{ roomTypeId: deluxe.id, dateFrom: "2026-12-24", dateTo: "2026-12-26", available: 3 }]);
+await hotel.availability.set([{ roomTypeId: deluxe.id, dateFrom, dateTo, available: 3 }]);
 
 // Prices name a rate plan's id.
-const accepted = await hotel.rates.set([{ ratePlanId: breakfast.id, dateFrom: "2026-12-24", dateTo: "2026-12-26", rate: 5500 }]);
+const accepted = await hotel.rates.set([{ ratePlanId: breakfast.id, dateFrom, dateTo, rate: 5500 }]);
 
 // Accepted means ZimmerStack has saved it. On a test hotel a change lands within a minute and stops there.
 const batch = await hotel.batches.wait(accepted[0]!.batchId);
@@ -233,20 +239,27 @@ amountFromHundredths(1500000, 0);                        // "15000": from a rate
 formatAmount("4500.50", { currency, decimals, locale: "en-IN" }); // "₹4,500.50", for a person to read
 ```
 
-**Dates.** A date is a plain calendar day, `YYYY-MM-DD`, on the hotel's own clock.
+**Dates.** A date is a plain calendar day, `YYYY-MM-DD`, on the hotel's own clock. The examples below use
+this `night`, which is always still ahead:
+
+```ts
+import { addDays } from "@zimmerstack/connect";
+
+const night = addDays(new Date().toISOString().slice(0, 10), 30); // 30 days from today
+```
 
 ## Show the rate calendar and save a change
 
 ```ts
-const grid = await zs.grid.load("2026-12-01", "2026-12-14");
+const grid = await zs.grid.load(night, addDays(night, 13)); // two weeks
 
 // Save only what a person changed. Nights next to each other are sent as one range.
 const accepted = await zs.grid.save({
   rates: [
-    { ratePlanId: 901, date: "2026-12-24", rate: 5200 },
-    { ratePlanId: 901, date: "2026-12-25", rate: 5200 },
+    { ratePlanId: 901, date: night, rate: 5200 },
+    { ratePlanId: 901, date: addDays(night, 1), rate: 5200 },
   ],
-  restrictions: [{ ratePlanId: 901, date: "2026-12-31", stopSell: true }], // stop selling this rate plan that night. Never send a price of zero.
+  restrictions: [{ ratePlanId: 901, date: addDays(night, 7), stopSell: true }], // stop selling this rate plan that night. Never send a price of zero.
 });
 
 // Accepted means ZimmerStack has saved it and is sending it to the booking sites.
@@ -283,7 +296,7 @@ things do (from 0.9.0).
 **1. Ask first: a dry run.** The same updates, checked exactly as the real change, and nothing is saved.
 
 ```ts
-const [preview] = await zs.restrictions.dryRun([{ ratePlanId: 901, dateFrom: "2026-12-31", dateTo: "2026-12-31", stopSell: true }]);
+const [preview] = await zs.restrictions.dryRun([{ ratePlanId: 901, dateFrom: night, dateTo: night, stopSell: true }]);
 preview.verdict; // "would-write", "nothing-to-write", or "would-refuse" with the refusal you would get
 ```
 
@@ -297,7 +310,7 @@ each, about what the change did **not** do, with what to do about it.
 ```ts
 import { findNotice, noticesOf } from "@zimmerstack/connect";
 
-const accepted = await zs.restrictions.set([{ ratePlanId: 901, dateFrom: "2026-12-31", dateTo: "2026-12-31", stopSell: true }]);
+const accepted = await zs.restrictions.set([{ ratePlanId: 901, dateFrom: night, dateTo: night, stopSell: true }]);
 for (const notice of noticesOf(accepted)) show(notice.level, notice.message, notice.action); // warnings first
 findNotice(accepted, "ROOM_STILL_ON_SALE"); // the room still sells through its other rate plans
 ```
@@ -316,9 +329,9 @@ and show `message` and `action` to the person who saved.
 for every one of its rate plans, so it is closed and stays closed.
 
 ```ts
-const closed = await zs.availability.close({ roomTypeId: 412, dateFrom: "2026-12-30", dateTo: "2027-01-02" });
+const closed = await zs.availability.close({ roomTypeId: 412, dateFrom: night, dateTo: addDays(night, 3) });
 closed.notReached; // read this: what the close could not reach, and why
-await zs.availability.reopen({ roomTypeId: 412, dateFrom: "2026-12-30", dateTo: "2027-01-02", available: 3 });
+await zs.availability.reopen({ roomTypeId: 412, dateFrom: night, dateTo: addDays(night, 3), available: 3 });
 ```
 
 `reopen` undoes exactly what `close` did. Pass `available` when your software knows how many rooms are
@@ -328,8 +341,8 @@ show what each would do.
 **Why is this night not selling as I sent it?** One read tells the night's whole story:
 
 ```ts
-const night = await zs.explain.night({ roomTypeId: 412, date: "2026-12-31" });
-night.summary; // plain sentences, most important first: show them to the person who asked
+const told = await zs.explain.night({ roomTypeId: 412, date: night });
+told.summary; // plain sentences, most important first: show them to the person who asked
 ```
 
 It answers what your software last sent, what ZimmerStack holds and who set it, and what the channel
@@ -406,7 +419,7 @@ Try it on your practice hotel. This pretends Booking.com sent a booking, and you
 real, signed message:
 
 ```ts
-await zs.sandbox.bookings.create({ roomTypeId: 412, checkIn: "2026-12-05", nights: 2, rooms: 1, adults: 2, guestName: "Asha Verma", otaName: "Booking.com", paidByOta: false });
+await zs.sandbox.bookings.create({ roomTypeId: 412, checkIn: night, nights: 2, rooms: 1, adults: 2, guestName: "Asha Verma", otaName: "Booking.com", paidByOta: false });
 ```
 
 **The webhook is the nudge. The event log is the truth** (from 0.9.0). A webhook can arrive twice, late,
@@ -561,7 +574,7 @@ A software company's **company key** reaches all its hotels, so each call says w
 ```ts
 const { properties } = await zs.properties.list();
 const hotel = zs.forProperty(properties[0]!.id); // the same client, working on one hotel
-await hotel.grid.load("2026-12-01", "2026-12-14");
+await hotel.grid.load(night, addDays(night, 13));
 ```
 
 - A **test** company key reaches all your practice hotels. While you have only one, the package finds it
@@ -1018,7 +1031,7 @@ code: `diagnose()` and `formatDoctorReport(report)`.
 Name a night and it explains that night too:
 
 ```bash
-npx @zimmerstack/connect doctor --room-type 412 --night 2026-12-31
+npx @zimmerstack/connect doctor --room-type 412 --night YYYY-MM-DD
 ```
 
 ## Keys
@@ -1137,7 +1150,7 @@ office address are not held to the address's limit.
 | `maxUpdatesPerRequest` | — | request | one request | 1,000 | entries in one updates array (400 TOO_MANY_UPDATES past it) |
 | `maxCellsPerRequest` | — | request | one request | 5,000 | cells (entity × night) one request may name after range expansion (400 TOO_MANY_CELLS past it) |
 | `maxBodyBytes` | — | request | one request | 1,048,576 | the JSON body; larger is 413 PAYLOAD_TOO_LARGE before a byte is validated |
-| `horizonDays` | — | request | one request | 500 | the last writable night and the last bookable arrival: today + this many, in the property's calendar (400 HORIZON past it) |
+| `horizonDays` | — | request | one request | 500 | the last writable night and the last bookable arrival: today + this many, in the property's calendar (400 HORIZON past it). A hotel whose calendar runs two years has 730 (PUT /new-dates opensDaysAhead); GET /limits and GET /property horizonDays answer the hotel's own |
 | `maxNightsPerBooking` | — | request | one request | 90 | nights in one POST /bookings |
 | `newEntitiesPerRequest` | — | request | one request | 20 | new room types or rate plans one structure write may create (400 TOO_MANY_NEW_ENTITIES past it) |
 | `maxRoomTypes` | — | property | one request | 18 | live room types on a hotel (a vacation rental has figures of its own, on GET /limits): 409 CATALOG_LIMIT_REACHED past it |
@@ -1234,15 +1247,16 @@ After you rotate the secret, pass the new one and the old one as a list for a da
 **Your calls to us.** Use your company key of this programme.
 
 ```ts
-import { ZimmerStack } from "@zimmerstack/connect";
+import { ZimmerStack, addDays } from "@zimmerstack/connect";
 
 const zs = new ZimmerStack();
+const night = addDays(new Date().toISOString().slice(0, 10), 30); // 30 days from today
 const held = await zs.site.sendBooking({
   "hotelCode": "SF-LANTERN",
   "reservationNumber": "SF-884213",
   "status": "new",
-  "checkIn": "2026-12-24",
-  "checkOut": "2026-12-26",
+  "checkIn": night,
+  "checkOut": addDays(night, 2),
   "currency": "INR",
   "guest": {
     "name": "Asha Verma",
@@ -1256,11 +1270,11 @@ const held = await zs.site.sendBooking({
       "adults": 2,
       "nightlyPrices": [
         {
-          "date": "2026-12-24",
+          "date": night,
           "price": "4500.00"
         },
         {
-          "date": "2026-12-25",
+          "date": addDays(night, 1),
           "price": "5200.00"
         }
       ]
@@ -1288,10 +1302,11 @@ and you book at the price you were given. This is not a tool to watch other hote
 rooms to guests.
 
 ```ts
-import { ZimmerStack } from "@zimmerstack/connect";
+import { ZimmerStack, addDays } from "@zimmerstack/connect";
 
 const zs = new ZimmerStack(); // your company key of this programme
-const stay = { checkIn: "2026-12-24", checkOut: "2026-12-26", adults: 2 };
+const night = addDays(new Date().toISOString().slice(0, 10), 30); // 30 days from today
+const stay = { checkIn: night, checkOut: addDays(night, 2), adults: 2 };
 const { hotels } = await zs.search.hotels(stay);
 const { offers } = await zs.search.rooms(hotels[0]!.propertyId, stay);
 const content = await zs.forProperty(hotels[0]!.propertyId).content.get();

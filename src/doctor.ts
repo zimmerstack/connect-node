@@ -730,7 +730,7 @@ async function look(options: DoctorOptions, from: "this-machine" | "hosted-door"
     const { roomTypeId, date, ratePlanId } = options.night;
     const hotel = chosen.length === 1 ? chosen[0] : undefined;
     if (!Number.isInteger(roomTypeId) || roomTypeId <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(String(date))) {
-      report.findings.push({ level: "attention", check: "night", message: "The night to explain needs a room type's numeric id and a date as YYYY-MM-DD.", action: "npx @zimmerstack/connect doctor --room-type 412 --night 2026-12-31 (zs.roomTypes.list() names the ids)." });
+      report.findings.push({ level: "attention", check: "night", message: "The night to explain needs a room type's numeric id and a date as YYYY-MM-DD.", action: "npx @zimmerstack/connect doctor --room-type 412 --night YYYY-MM-DD (zs.roomTypes.list() names the ids)." });
     } else if (!hotel) {
       report.findings.push({ level: "attention", check: "night", message: "The night was not explained: a room type belongs to one hotel, and this key reaches more than one.", action: "Name the hotel too: --property <id>." });
     } else {

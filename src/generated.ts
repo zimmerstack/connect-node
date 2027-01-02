@@ -2,7 +2,7 @@
 // Do not edit: change the contract, then run `pnpm --dir apps/connect-sdk run generate`.
 
 /** This package's version, sent as the user agent so ZimmerStack can tell which client a request came from. */
-export const SDK_VERSION = "1.3.2";
+export const SDK_VERSION = "1.4.0";
 /** Where the API lives. The key is sent nowhere else. */
 export const API_ORIGIN = "https://api.zimmerstack.com";
 export const API_PREFIX = "/api/v1/connect-api/v1";
@@ -100,8 +100,10 @@ export const ERROR_CODES = [
   "ROUTE_NOT_FOUND",
   "PAYLOAD_TOO_LARGE",
   "AUTH_BACKEND_UNAVAILABLE",
+  "INTERNAL_ERROR",
   "BOOKING_NOT_MODIFIABLE",
   "NO_SHOW_NOT_AVAILABLE",
+  "BOOKINGS_PAST_THE_CALENDAR",
   "SANDBOX_NOT_FOUND",
   "SANDBOX_INCOMPLETE",
   "WRITES_FROZEN",
@@ -336,7 +338,7 @@ export interface Error {
   /** Human-readable, may change; branch on data.code */
   message: string;
   data: {
-    code: "API_KEY_INVALID" | "API_KEY_REVOKED" | "API_KEY_EXPIRED" | "CONNECT_API_NOT_CONFIGURED" | "IP_NOT_ALLOWED" | "SCOPE_MISSING" | "PROPERTY_UNAVAILABLE" | "CHANNEL_MANAGER_DISABLED" | "PMS_NOT_AVAILABLE" | "VALIDATION" | "RANGE_INVALID" | "HORIZON" | "TOO_MANY_UPDATES" | "TOO_MANY_CELLS" | "UNKNOWN_ROOM_TYPE" | "UNKNOWN_RATE_PLAN" | "CURRENCY_MISMATCH" | "RATE_LIMITED" | "NOTHING_ACCEPTED" | "BATCH_NOT_FOUND" | "IDEMPOTENCY_KEY_INVALID" | "IDEMPOTENCY_KEY_REUSED" | "IDEMPOTENCY_IN_FLIGHT" | "STAY_INVALID" | "UNKNOWN_ROOM_TYPE_FOR_PLAN" | "OCCUPANCY_EXCEEDED" | "NO_AVAILABILITY" | "EXTERNAL_REFERENCE_REUSED" | "PAYMENT_NOT_ALLOWED" | "PAYMENT_EXCEEDS_TOTAL" | "TAXES_NOT_CONFIGURED" | "TAXES_INSIDE_RATES" | "BOOKING_NOT_FOUND" | "BOOKING_NOT_CANCELLABLE" | "BOOKING_NOT_PAYABLE" | "BOOKING_CHANGED" | "AMOUNT_OVER_BALANCE" | "PAYMENT_REFUSED" | "MODULE_NOT_ENTITLED" | "SANDBOX_ONLY" | "SANDBOX_KEY_REQUIRED" | "DOOR_KEY_INVALID" | "ROOM_TYPE_NOT_FOUND" | "RATE_PLAN_NOT_FOUND" | "CATALOG_CONFLICT" | "CATALOG_BUSY" | "CHANNEL_MANAGER_ERROR" | "WEBHOOK_ENDPOINT_NOT_FOUND" | "WEBHOOK_DELIVERY_NOT_FOUND" | "WEBHOOK_ENDPOINT_LIMIT" | "WEBHOOK_ENDPOINT_NOT_ACTIVE" | "WEBHOOK_ENDPOINT_SUSPENDED" | "WEBHOOK_PAYLOAD_EXPIRED" | "WEBHOOK_ACCESS_ENDED" | "WEBHOOKS_UNAVAILABLE" | "PROPERTY_REQUIRED" | "PROPERTY_NOT_FOUND" | "ARI_NOT_AUTHORITATIVE" | "ROUTE_NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "AUTH_BACKEND_UNAVAILABLE" | "BOOKING_NOT_MODIFIABLE" | "NO_SHOW_NOT_AVAILABLE" | "SANDBOX_NOT_FOUND" | "SANDBOX_INCOMPLETE" | "WRITES_FROZEN" | "WRITES_SUSPENDED" | "SHIELD_UNAVAILABLE" | "CATALOG_LIMIT_REACHED" | "TOO_MANY_NEW_ENTITIES" | "RATE_OUT_OF_BAND" | "CHANNEL_NOT_FOUND" | "CHANNEL_SHARED" | "MODIFIER_OUT_OF_BAND" | "CHANNEL_PAUSED" | "COMPANY_KEY_REQUIRED" | "BILLING_SETUP_REQUIRED" | "OWNER_HAS_ACCOUNT" | "SANDBOX_LIMIT" | "CONFIRMATION_MISMATCH" | "PROPERTY_NOT_REMOVABLE" | "PROPERTY_NOT_CHANGEABLE" | "ORGANISATION_NOT_FOUND" | "ORGANISATION_HAS_HOTELS" | "ORGANISATION_NOT_CLOSABLE" | "ORGANISATION_NOT_AVAILABLE" | "ORGANISATION_ERASED" | "PROPERTY_EXISTS" | "PROPERTY_BUSY" | "PRICE_UNAVAILABLE" | "CONNECT_LINK_NOT_FOUND" | "CONNECT_LINKS_UNAVAILABLE" | "CHANNEL_NOT_AVAILABLE" | "LIVE_KEY_REQUIRED" | "LISTING_NOT_FOUND" | "LISTING_CHANGED" | "NOT_READY" | "KEY_NOT_FOUND" | "KEY_LIMIT" | "KEY_REVOKED" | "KEY_ALREADY_ROTATING" | "SCOPES_INVALID" | "ALLOWED_CIDRS_INVALID" | "REASON_REQUIRED" | "SUPPORT_TICKET_NOT_FOUND" | "SUPPORT_TICKET_CLOSED" | "HOTEL_CODE_UNKNOWN" | "HOTEL_DISCONNECTED" | "ROOM_NOT_MATCHED" | "PROGRAMME_SUSPENDED" | "PROGRAMME_STOPPED" | "TEST_HOTEL_NOT_READY";
+    code: "API_KEY_INVALID" | "API_KEY_REVOKED" | "API_KEY_EXPIRED" | "CONNECT_API_NOT_CONFIGURED" | "IP_NOT_ALLOWED" | "SCOPE_MISSING" | "PROPERTY_UNAVAILABLE" | "CHANNEL_MANAGER_DISABLED" | "PMS_NOT_AVAILABLE" | "VALIDATION" | "RANGE_INVALID" | "HORIZON" | "TOO_MANY_UPDATES" | "TOO_MANY_CELLS" | "UNKNOWN_ROOM_TYPE" | "UNKNOWN_RATE_PLAN" | "CURRENCY_MISMATCH" | "RATE_LIMITED" | "NOTHING_ACCEPTED" | "BATCH_NOT_FOUND" | "IDEMPOTENCY_KEY_INVALID" | "IDEMPOTENCY_KEY_REUSED" | "IDEMPOTENCY_IN_FLIGHT" | "STAY_INVALID" | "UNKNOWN_ROOM_TYPE_FOR_PLAN" | "OCCUPANCY_EXCEEDED" | "NO_AVAILABILITY" | "EXTERNAL_REFERENCE_REUSED" | "PAYMENT_NOT_ALLOWED" | "PAYMENT_EXCEEDS_TOTAL" | "TAXES_NOT_CONFIGURED" | "TAXES_INSIDE_RATES" | "BOOKING_NOT_FOUND" | "BOOKING_NOT_CANCELLABLE" | "BOOKING_NOT_PAYABLE" | "BOOKING_CHANGED" | "AMOUNT_OVER_BALANCE" | "PAYMENT_REFUSED" | "MODULE_NOT_ENTITLED" | "SANDBOX_ONLY" | "SANDBOX_KEY_REQUIRED" | "DOOR_KEY_INVALID" | "ROOM_TYPE_NOT_FOUND" | "RATE_PLAN_NOT_FOUND" | "CATALOG_CONFLICT" | "CATALOG_BUSY" | "CHANNEL_MANAGER_ERROR" | "WEBHOOK_ENDPOINT_NOT_FOUND" | "WEBHOOK_DELIVERY_NOT_FOUND" | "WEBHOOK_ENDPOINT_LIMIT" | "WEBHOOK_ENDPOINT_NOT_ACTIVE" | "WEBHOOK_ENDPOINT_SUSPENDED" | "WEBHOOK_PAYLOAD_EXPIRED" | "WEBHOOK_ACCESS_ENDED" | "WEBHOOKS_UNAVAILABLE" | "PROPERTY_REQUIRED" | "PROPERTY_NOT_FOUND" | "ARI_NOT_AUTHORITATIVE" | "ROUTE_NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "AUTH_BACKEND_UNAVAILABLE" | "INTERNAL_ERROR" | "BOOKING_NOT_MODIFIABLE" | "NO_SHOW_NOT_AVAILABLE" | "BOOKINGS_PAST_THE_CALENDAR" | "SANDBOX_NOT_FOUND" | "SANDBOX_INCOMPLETE" | "WRITES_FROZEN" | "WRITES_SUSPENDED" | "SHIELD_UNAVAILABLE" | "CATALOG_LIMIT_REACHED" | "TOO_MANY_NEW_ENTITIES" | "RATE_OUT_OF_BAND" | "CHANNEL_NOT_FOUND" | "CHANNEL_SHARED" | "MODIFIER_OUT_OF_BAND" | "CHANNEL_PAUSED" | "COMPANY_KEY_REQUIRED" | "BILLING_SETUP_REQUIRED" | "OWNER_HAS_ACCOUNT" | "SANDBOX_LIMIT" | "CONFIRMATION_MISMATCH" | "PROPERTY_NOT_REMOVABLE" | "PROPERTY_NOT_CHANGEABLE" | "ORGANISATION_NOT_FOUND" | "ORGANISATION_HAS_HOTELS" | "ORGANISATION_NOT_CLOSABLE" | "ORGANISATION_NOT_AVAILABLE" | "ORGANISATION_ERASED" | "PROPERTY_EXISTS" | "PROPERTY_BUSY" | "PRICE_UNAVAILABLE" | "CONNECT_LINK_NOT_FOUND" | "CONNECT_LINKS_UNAVAILABLE" | "CHANNEL_NOT_AVAILABLE" | "LIVE_KEY_REQUIRED" | "LISTING_NOT_FOUND" | "LISTING_CHANGED" | "NOT_READY" | "KEY_NOT_FOUND" | "KEY_LIMIT" | "KEY_REVOKED" | "KEY_ALREADY_ROTATING" | "SCOPES_INVALID" | "ALLOWED_CIDRS_INVALID" | "REASON_REQUIRED" | "SUPPORT_TICKET_NOT_FOUND" | "SUPPORT_TICKET_CLOSED" | "HOTEL_CODE_UNKNOWN" | "HOTEL_DISCONNECTED" | "ROOM_NOT_MATCHED" | "PROGRAMME_SUSPENDED" | "PROGRAMME_STOPPED" | "TEST_HOTEL_NOT_READY";
     details?: unknown;
   };
 }
@@ -353,7 +355,7 @@ export interface Property {
   inventoryScope: "PMS_CM" | "CM_ONLY" | "PMS_CUTOVER" | "OWNER_SITE";
   /** true when this key is a zsk_test_ key on the owner's sandbox: nothing you send reaches a channel, and POST /sandbox/bookings simulates an OTA booking */
   sandbox: boolean;
-  /** last writable night = today + horizonDays */
+  /** last writable night = today + horizonDays. This hotel's own: 500, or 730 where its calendar runs two years (GET /new-dates opensDaysAhead) */
   horizonDays: number;
   ariAuthoritative: boolean;
   /** what THIS key may do: ari:read · ari:write · bookings:read · bookings:write · bookings:payments */
@@ -4618,21 +4620,21 @@ export interface NewDates {
   closed: boolean;
   /** With closed true: the last date the rule has accounted for, so every date after it opens closed. null with closed false */
   closedThrough: string | null;
-  /** How far ahead a new date comes onto the calendar, in days. One date arrives each night */
+  /** How far ahead a new date comes onto the calendar, in days. One date arrives each night. 365 or 500 at a hotel on the ZimmerStack PMS; 500 or 730 at a hotel whose room count the channel manager keeps, where it is the length of the hotel's calendar and the same number as GET /property horizonDays */
   opensDaysAhead: number;
-  /** What this hotel may choose for opensDaysAhead: [365, 500] at a hotel on the ZimmerStack PMS, which counts its own rooms. Empty where there is nothing to choose: a hotel on the channel manager alone, whose calendar runs 500 days */
+  /** What this hotel may choose for opensDaysAhead. [365, 500] at a hotel on the ZimmerStack PMS, which counts its own rooms. [500, 730] at a hotel whose room count the channel manager keeps (inventoryScope CM_ONLY or PMS_CUTOVER) once it is live for your software: 730 is a calendar of two years. Empty where there is nothing to choose: a sandbox or test hotel, a hotel that is not live for your software yet, a hotel with no calendar on the channel manager */
   opensDaysAheadChoices: Array<number>;
-  /** 500 while the hotel has asked for 500 days and the dates past the year are being priced before they open; opensDaysAhead reads 365 until they have opened. null otherwise */
+  /** What the hotel has asked for and does not have yet; null otherwise. 500 at a hotel on the ZimmerStack PMS while the dates past the year are being priced before they open (opensDaysAhead reads 365 until they have opened). 730 while a calendar of two years is being set up (opensDaysAhead reads 500 until the next nightly run has finished it). 500 while a two-year calendar goes back to 500 days: opensDaysAhead already reads 500, and the dates past day 500 stay closed until a nightly run has taken them off the calendar */
   opensDaysAheadPending: number | null;
-  /** What a date that opens for sale opens with. room-type-rooms: the room type's own number of rooms (a hotel on the channel manager alone); to open with another number, change the room type's number of rooms. rooms-free: the rooms free that night (a hotel on the ZimmerStack PMS) */
+  /** What a date that opens for sale opens with. room-type-rooms: the room type's own number of rooms (a hotel whose room count the channel manager keeps); to open with another number, change the room type's number of rooms. rooms-free: the rooms free that night (a hotel on the ZimmerStack PMS) */
   opensWith: "room-type-rooms" | "rooms-free";
 }
 
 export interface NewDatesWrite {
   /** true: new dates open closed from tonight. false: new dates open for sale again from tonight */
   closed?: boolean;
-  /** A hotel on the ZimmerStack PMS only (opensDaysAheadChoices says so). 500: the dates between a year and 500 days ahead are priced at each rate plan's standing price and then opened, at the next nightly run; refused while a rate plan has no price of its own. 365: the dates more than a year ahead that nobody gave a count are closed again; bookings already taken there stay */
-  opensDaysAhead?: 365 | 500;
+  /** One of the hotel's own opensDaysAheadChoices (GET /new-dates); any other number is refused. At a hotel on the ZimmerStack PMS, 500: the dates between a year and 500 days ahead are priced at each rate plan's standing price and then opened, at the next nightly run; refused while a rate plan has no price of its own. 365: the dates more than a year ahead that nobody gave a count are closed again; bookings already taken there stay. At a hotel whose room count the channel manager keeps, 730: the calendar is lengthened to two years at the next nightly run; dates 501 to 730 come onto it closed, at each rate plan's standing price, and stay closed until you write a count for them; refused while a rate plan has no price of its own. 500: the calendar goes back; every date more than 500 days ahead is closed at once, and at a nightly run the calendar is shortened and the counts, prices and stay rules written for those dates are dropped; refused while a booking holds a night more than 500 days ahead */
+  opensDaysAhead?: 365 | 500 | 730;
 }
 
 export interface NewDatesSwitched {
@@ -4642,13 +4644,13 @@ export interface NewDatesSwitched {
   closed: boolean;
   /** With closed true: the last date the rule has accounted for, so every date after it opens closed. null with closed false */
   closedThrough: string | null;
-  /** How far ahead a new date comes onto the calendar, in days. One date arrives each night */
+  /** How far ahead a new date comes onto the calendar, in days. One date arrives each night. 365 or 500 at a hotel on the ZimmerStack PMS; 500 or 730 at a hotel whose room count the channel manager keeps, where it is the length of the hotel's calendar and the same number as GET /property horizonDays */
   opensDaysAhead: number;
-  /** What this hotel may choose for opensDaysAhead: [365, 500] at a hotel on the ZimmerStack PMS, which counts its own rooms. Empty where there is nothing to choose: a hotel on the channel manager alone, whose calendar runs 500 days */
+  /** What this hotel may choose for opensDaysAhead. [365, 500] at a hotel on the ZimmerStack PMS, which counts its own rooms. [500, 730] at a hotel whose room count the channel manager keeps (inventoryScope CM_ONLY or PMS_CUTOVER) once it is live for your software: 730 is a calendar of two years. Empty where there is nothing to choose: a sandbox or test hotel, a hotel that is not live for your software yet, a hotel with no calendar on the channel manager */
   opensDaysAheadChoices: Array<number>;
-  /** 500 while the hotel has asked for 500 days and the dates past the year are being priced before they open; opensDaysAhead reads 365 until they have opened. null otherwise */
+  /** What the hotel has asked for and does not have yet; null otherwise. 500 at a hotel on the ZimmerStack PMS while the dates past the year are being priced before they open (opensDaysAhead reads 365 until they have opened). 730 while a calendar of two years is being set up (opensDaysAhead reads 500 until the next nightly run has finished it). 500 while a two-year calendar goes back to 500 days: opensDaysAhead already reads 500, and the dates past day 500 stay closed until a nightly run has taken them off the calendar */
   opensDaysAheadPending: number | null;
-  /** What a date that opens for sale opens with. room-type-rooms: the room type's own number of rooms (a hotel on the channel manager alone); to open with another number, change the room type's number of rooms. rooms-free: the rooms free that night (a hotel on the ZimmerStack PMS) */
+  /** What a date that opens for sale opens with. room-type-rooms: the room type's own number of rooms (a hotel whose room count the channel manager keeps); to open with another number, change the room type's number of rooms. rooms-free: the rooms free that night (a hotel on the ZimmerStack PMS) */
   opensWith: "room-type-rooms" | "rooms-free";
   /** false when the hotel already had this rule: nothing was written and nothing was counted against a budget */
   changed: boolean;

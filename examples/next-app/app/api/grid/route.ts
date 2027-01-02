@@ -4,7 +4,7 @@ import { refusal, zs } from "@/lib/zimmerstack";
 
 // Your own sign-in decides who may call these routes: check it first, in both handlers.
 
-/** GET /api/grid?from=2026-12-01&to=2026-12-14: rows are room types with their rate plans, columns are nights. */
+/** GET /api/grid?from=YYYY-MM-DD&to=YYYY-MM-DD: rows are room types with their rate plans, columns are nights. */
 export async function GET(request: Request): Promise<Response> {
   const { searchParams } = new URL(request.url);
   const from = searchParams.get("from");

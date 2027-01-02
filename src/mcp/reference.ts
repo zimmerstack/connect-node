@@ -1,3 +1,4 @@
+import { inExampleYear } from "./exampleYear.generated.ts";
 import { REFERENCE, type ReferenceOperation } from "./reference.generated.ts";
 
 /**
@@ -9,6 +10,19 @@ const json = (value: unknown): string => JSON.stringify(value, null, 2);
 const withoutComments = (text: string): string => text.replace(/\/\*\*[^]*?\*\//g, "");
 
 export const TOPICS: string[] = Object.keys(REFERENCE.topics);
+
+/** The topics that hold samples. A date in any other topic is a fact, and stays. */
+const HOLDS_SAMPLES = /^errors$|^samplesByPlace$|-samples$/;
+
+/** A topic as it is told today: each sample in the year its nights still lie ahead. The signed call stays as it was signed. */
+function topicText(name: string): string | undefined {
+  const text = REFERENCE.topics[name];
+  if (text === undefined || !HOLDS_SAMPLES.test(name)) return text;
+  return text
+    .split(/^(?=## |- )/m)
+    .map((part) => (part.startsWith("## signedCall\n") ? part : inExampleYear(part)))
+    .join("");
+}
 
 /** The types an expression names, then the types those name, each once, in the order met. */
 function typesNamed(expression: string, seen: Set<string> = new Set()): string[] {
@@ -44,6 +58,7 @@ export function findOperation(input: string): ReferenceOperation | undefined {
 }
 
 export function describeOperation(op: ReferenceOperation): string {
+  const { request, answer } = inExampleYear({ request: op.request, answer: op.answer });
   const lines: string[] = [
     `${op.key}: ${op.summary}`,
     "",
@@ -64,12 +79,12 @@ export function describeOperation(op: ReferenceOperation): string {
   }
   if (op.body !== null) {
     lines.push("", `Body: ${/^[A-Za-z]+$/.test(op.body) ? op.body : "an object"}`, "", "```ts", typeBlock(op.body) || op.body, "```");
-    if (op.request !== null) lines.push("", "Sample body:", "```json", json(op.request), "```");
+    if (request !== null) lines.push("", "Sample body:", "```json", json(request), "```");
   }
   lines.push("", `Answers ${op.answerStatus.join(" or ")} with data: ${op.response}`);
   const answerTypes = typeBlock(op.response);
   if (answerTypes) lines.push("", "```ts", answerTypes, "```");
-  if (op.answer !== null) lines.push("", "Sample answer (data):", "```json", json(op.answer), "```");
+  if (answer !== null) lines.push("", "Sample answer (data):", "```json", json(answer), "```");
   if (op.refusals.length) {
     lines.push("", "Refusals:");
     for (const r of op.refusals) lines.push(`- ${r.status}: ${r.description}`);
@@ -83,8 +98,8 @@ export function describeType(name: string): string | undefined {
 }
 
 export function describeTopic(name: string): string | undefined {
-  const text = REFERENCE.topics[name.trim().toLowerCase()];
-  return text === undefined ? undefined : `# ${name.trim().toLowerCase()}\n\n${text}`;
+  const exact = TOPICS.find((topic) => topic.toLowerCase() === name.trim().toLowerCase());
+  return exact ? `# ${exact}\n\n${topicText(exact)}` : undefined;
 }
 
 /** What there is to look up. */
@@ -112,7 +127,7 @@ export function searchReference(query: string): string {
   if (words.length === 0) return referenceIndex();
   const entries: Array<{ label: string; open: string; text: string }> = [
     ...REFERENCE.operations.map((op) => ({ label: `${op.key}: ${op.summary}`, open: `operation: "${op.key}"`, text: [op.key, op.summary, op.description, op.call, ...op.also, op.scope ?? "", REFERENCE.types[op.body ?? ""] ?? op.body ?? "", ...op.refusals.map((r) => r.description), ...op.query.map((q) => `${q.name} ${q.description}`)].join(" ") })),
-    ...Object.entries(REFERENCE.topics).map(([name, text]) => ({ label: `topic ${name}`, open: `topic: "${name}"`, text: `${name} ${text}` })),
+    ...TOPICS.map((name) => ({ label: `topic ${name}`, open: `topic: "${name}"`, text: `${name} ${topicText(name)}` })),
     ...Object.entries(REFERENCE.types).map(([name, text]) => ({ label: `type ${name}`, open: `type: "${name}"`, text: `${name} ${text}` })),
   ];
   // A word in the name counts double: "rates" should find PUT /rates before a topic that mentions rates in passing.
